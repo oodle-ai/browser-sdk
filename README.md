@@ -88,6 +88,7 @@ OodleRum.trackEvent('checkout_completed', {
 | `env` | `string` | `''` | Environment (e.g. production, staging) |
 | `version` | `string` | `''` | Application version |
 | `sessionReplay` | `boolean` | `true` | Enable session replay recording |
+| `replayOutbox` | `boolean` | `true` | Keep a replay segment in IndexedDB until Oodle accepts it, so a later page can send a segment that a navigation cancelled. See [Session replay](#session-replay) |
 | `sessionSampleRate` | `number` | `100` | Percentage of sessions to track (0-100) |
 | `replaySampleRate` | `number` | `100` | Percentage of tracked sessions to record replay (0-100) |
 | `privacyLevel` | `string` | `'mask-user-input'` | `'mask-user-input'` masks password/email inputs; `'mask'` masks all text and inputs; `'allow'` masks nothing |
@@ -498,6 +499,24 @@ The `privacyLevel` setting controls input masking in session replay:
 - `'mask-user-input'` (default) — masks password and email fields
 - `'mask'` — masks all text content and all input types
 - `'allow'` — masks nothing
+
+#### Segments kept in the browser
+
+A replay segment too big for the browser's keepalive limit (64 KB per
+page) goes as a normal request, and the browser cancels it when the
+visitor leaves the page. The first segment of a page is usually this
+big, because it holds the snapshot that the replay starts from.
+
+So the SDK keeps a copy of such a segment in IndexedDB until Oodle
+accepts it. When a segment is sent while the page goes away, a copy
+also goes to `sessionStorage` (up to 1 MB). The next page of the site
+sends the segments that are left. A copy is deleted when Oodle accepts
+or refuses it, after five tries, or after four hours.
+
+The copy holds the replay data after masking, which is what Oodle
+receives. Set `replayOutbox: false` to keep replay data in memory only.
+Then a segment that a navigation cancels is lost, and a replay can
+start late or not at all.
 
 ### Excluding specific elements
 

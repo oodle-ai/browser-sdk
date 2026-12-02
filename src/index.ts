@@ -24,6 +24,7 @@ import {
   initTransportListeners,
   destroyTransportListeners,
   setReinitCallback,
+  resendReplayOutbox,
 } from './core/transport';
 import {
   initTags,
@@ -47,6 +48,13 @@ import {
   initTelemetry,
   destroyTelemetry,
 } from './core/telemetry';
+import { setOutboxEnabled } from './core/outbox';
+
+/**
+ * Waits before sending what earlier pages left, so that the sends of
+ * a page that is still loading go first.
+ */
+const OUTBOX_RESEND_DELAY_MS = 3_000;
 
 let initialized = false;
 
@@ -76,6 +84,14 @@ export const OodleRum = {
     setReinitCallback(() => {
       initTransportListeners();
     });
+
+    if (config.replayOutbox === false) {
+      setOutboxEnabled(false);
+    } else {
+      setTimeout(() => {
+        resendReplayOutbox().catch(() => {});
+      }, OUTBOX_RESEND_DELAY_MS);
+    }
 
     if (
       config.sessionReplay !== false &&

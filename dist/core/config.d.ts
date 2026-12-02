@@ -43,6 +43,13 @@ export interface OodleRumConfig {
     env?: string;
     version?: string;
     sessionReplay?: boolean;
+    /**
+     * Keeps a copy of a replay segment in the browser's IndexedDB
+     * until the server accepts it, so that a later page of the site
+     * can send a segment that a navigation cancelled. `false` keeps
+     * replay data in memory only.
+     */
+    replayOutbox?: boolean;
     sessionSampleRate?: number;
     replaySampleRate?: number;
     privacyLevel?: 'mask-user-input' | 'mask' | 'allow';

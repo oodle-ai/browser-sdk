@@ -185,7 +185,21 @@ let buffer: eventWithTime[] = [];
 let bufferBytes = 0;
 let bufferSessionId = '';
 let bufferTabId = '';
-let replayHasFlushed = false;
+
+/**
+ * The session whose recording can play: the server accepted a
+ * segment of this session that holds a full snapshot. RUM events
+ * carry a replay id only then. A segment that was queued, or sent,
+ * can still be lost, and the replay list then shows a session that
+ * has nothing to draw.
+ */
+let playableSessionId = '';
+
+/**
+ * Goes up when the replay stops, so that the answer to a send made
+ * before the stop does not mark the session of a later start.
+ */
+let replayGeneration = 0;
 
 /**
  * Allocated together with bufferSessionId so the id and
@@ -567,7 +581,15 @@ function flushReplayBuffer() {
   const batchBytes = bufferBytes;
   bufferBytes = 0;
   bufferSessionId = '';
-  replayHasFlushed = true;
+
+  const generation = replayGeneration;
+  const onDelivered = batch.some((e) => e.type === FULL_SNAPSHOT)
+    ? () => {
+        if (generation === replayGeneration) {
+          playableSessionId = sessionId;
+        }
+      }
+    : undefined;
 
   enqueue(
     REPLAY_BATCH_KEY,
@@ -581,6 +603,7 @@ function flushReplayBuffer() {
       events: batch,
     } as any,
     batchBytes,
+    onDelivered,
   );
 }
 
@@ -1096,9 +1119,10 @@ export async function initReplay() {
     maskTextContent,
   };
 
-  // A segment the transport gives up on leaves the
-  // remaining stream referencing DOM nodes the player
-  // never received, so re-base when that happens.
+  // A segment the transport gives up on, or one the
+  // server refuses, leaves the remaining stream
+  // referencing DOM nodes the player never received, so
+  // re-base when that happens.
   setReplayDropHandler(() => {
     if (stopFn) requestRebase();
   });
@@ -1113,8 +1137,17 @@ export function isReplayActive(): boolean {
   return stopFn !== null && !recordingDisabled;
 }
 
-export function hasReplayFlushed(): boolean {
-  return replayHasFlushed;
+/**
+ * Whether the server has a segment of the session that a replay can
+ * start from. With no id given, the live session.
+ */
+export function hasReplayFlushed(
+  sessionId: string = getSessionId(),
+): boolean {
+  return (
+    playableSessionId !== '' &&
+    playableSessionId === sessionId
+  );
 }
 
 export function stopReplay() {
@@ -1129,7 +1162,8 @@ export function stopReplay() {
   idleExpired = false;
   lastIdleArmMs = 0;
   recordingDisabled = false;
-  replayHasFlushed = false;
+  playableSessionId = '';
+  replayGeneration++;
   rebaseStreak = 0;
   mutationCount = 0;
   lastSnapshotMs = 0;

@@ -207,7 +207,7 @@ function baseContext(sessionId?: string): Record<string, unknown> {
     session_error_count: counts.errorCount,
     session_action_count: counts.actionCount,
     replay_id:
-      isReplayActive() && hasReplayFlushed() ? sid : '',
+      isReplayActive() && hasReplayFlushed(sid) ? sid : '',
   };
   if (Object.keys(flags).length > 0) {
     ctx.feature_flags = flags;

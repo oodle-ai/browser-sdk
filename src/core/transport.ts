@@ -1,4 +1,10 @@
 import { getConfig } from './config';
+import {
+  outboxRemove,
+  outboxSave,
+  outboxSaveOnExit,
+  resendOutbox,
+} from './outbox';
 import { estimateJsonBytes } from './size';
 import { getTags } from './tags';
 import { incrTelemetry } from './telemetry';
@@ -83,11 +89,73 @@ async function post(
 
 type Payload = Record<string, unknown>;
 
+/** Runs when the server has accepted the item it was queued with. */
+type OnDelivered = () => void;
+
 interface QueueEntry {
   batchKey: string;
   items: Payload[];
+  /** One entry per item, in the same order. */
+  onDelivered: (OnDelivered | undefined)[];
   upsertMap: Map<string, number>;
   bytesEstimate: number;
+}
+
+/** What a send must do when it ends. */
+interface SendOutcome {
+  onDelivered?: OnDelivered;
+  /** The outbox record that holds a copy of the send. */
+  outboxKey?: string;
+}
+
+function delivered(outcome: SendOutcome | undefined) {
+  outboxRemove(outcome?.outboxKey);
+  try {
+    outcome?.onDelivered?.();
+  } catch {
+    // A caller's callback must not break the send loop.
+  }
+}
+
+/**
+ * The server refused the send, and the same send can never succeed.
+ * For replay that is a lost segment: the stream must be re-based, as
+ * for a segment the retries gave up on.
+ */
+function refused(
+  batchKey: string | undefined,
+  outcome: SendOutcome | undefined,
+) {
+  outboxRemove(outcome?.outboxKey);
+  if (batchKey === REPLAY_BATCH_KEY) onDropped(batchKey);
+}
+
+function isRetryable(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
+function allDelivered(
+  fns: (OnDelivered | undefined)[],
+): OnDelivered | undefined {
+  const set = fns.filter((f): f is OnDelivered => !!f);
+  if (set.length === 0) return undefined;
+  return () => {
+    for (const f of set) f();
+  };
+}
+
+/**
+ * The outbox key of a replay section: its session, tab and segment
+ * indexes, so the copy of a send has the name of what it holds.
+ */
+function outboxKeyOf(items: Payload[]): string {
+  const first = items[0] ?? {};
+  const last = items[items.length - 1] ?? {};
+  return [
+    first.session_id ?? '',
+    first.tab_id ?? '',
+    `${first.segment_index ?? ''}-${last.segment_index ?? ''}`,
+  ].join('|');
 }
 
 let ongoingBytes = 0;
@@ -100,6 +168,7 @@ interface RetryItem {
   bytes: number;
   attempts: number;
   batchKey?: string;
+  outcome?: SendOutcome;
 }
 
 let retryQueue: RetryItem[] = [];
@@ -151,6 +220,7 @@ function getQueue(
     q = {
       batchKey,
       items: [],
+      onDelivered: [],
       upsertMap: new Map(),
       bytesEstimate: 0,
     };
@@ -419,6 +489,8 @@ async function send(
 interface Section {
   type: string;
   items: Payload[];
+  /** One entry per item, in the same order. */
+  onDelivered?: (OnDelivered | undefined)[];
 }
 
 /**
@@ -462,12 +534,16 @@ function sendPieceOnExit(
   budget: { room: number },
 ) {
   const raw = buildEnvelope([section]);
+  const onDelivered = allDelivered(section.onDelivered ?? []);
 
   if (
     raw.length < budget.room &&
     trySendBeacon(url, raw)
   ) {
     budget.room -= raw.length;
+    // The browser sends a queued beacon after the page has gone,
+    // and gives no answer. Queued is as far as this page can see.
+    delivered({ onDelivered });
     return;
   }
 
@@ -502,6 +578,9 @@ function sendPieceOnExit(
           credentials: 'omit',
         }),
       )
+      .then((resp) => {
+        if (resp.ok) delivered({ onDelivered });
+      })
       .catch(() => {
         incrTelemetry('exit_send_failures');
       })
@@ -521,6 +600,7 @@ function sendPieceOnExit(
       {
         type: section.type,
         items: section.items.slice(0, mid),
+        onDelivered: section.onDelivered?.slice(0, mid),
       },
       budget,
     );
@@ -530,20 +610,33 @@ function sendPieceOnExit(
       {
         type: section.type,
         items: section.items.slice(mid),
+        onDelivered: section.onDelivered?.slice(mid),
       },
       budget,
     );
     return;
   }
 
+  // A navigation cancels this fetch. A replay segment keeps a copy
+  // that the next page of the tab sends.
+  let outboxKey: string | undefined;
+  if (section.type === REPLAY_BATCH_KEY) {
+    const config = getConfig();
+    outboxKey = outboxKeyOf(section.items);
+    outboxSaveOnExit(outboxKey, raw, config.endpoint, config.instanceId);
+  }
   fetch(url, {
     method: 'POST',
     headers: hdrs,
     body,
     credentials: 'omit',
-  }).catch(() => {
-    incrTelemetry('exit_send_failures');
-  });
+  })
+    .then((resp) => {
+      if (resp.ok) delivered({ onDelivered, outboxKey });
+    })
+    .catch(() => {
+      incrTelemetry('exit_send_failures');
+    });
 }
 
 /**
@@ -583,12 +676,14 @@ function enqueueRetry(
   headers: Record<string, string>,
   body: string,
   batchKey?: string,
+  outcome?: SendOutcome,
 ) {
   const bytes = body.length;
   if (
     retryQueueBytes + bytes >
     MAX_RETRY_QUEUE_BYTES
   ) {
+    // The outbox copy stays: a later page can still send it.
     incrTelemetry('retry_drops');
     if (batchKey) onDropped(batchKey);
     return;
@@ -607,6 +702,7 @@ function enqueueRetry(
     bytes,
     attempts: 0,
     batchKey,
+    outcome,
   });
   retryQueueBytes += bytes;
   scheduleRetry();
@@ -668,10 +764,7 @@ async function drainRetryQueue() {
         bodyBytes(body, item.body),
       );
       parseRateLimitHeaders(resp);
-      if (
-        resp.status === 429 ||
-        resp.status >= 500
-      ) {
+      if (isRetryable(resp.status)) {
         // Front of the queue: replay segments must
         // reach the server in the order they were
         // recorded.
@@ -679,6 +772,8 @@ async function drainRetryQueue() {
         retryQueueBytes += item.bytes;
         break;
       }
+      if (resp.ok) delivered(item.outcome);
+      else refused(item.batchKey, item.outcome);
     } catch {
       retryQueue.unshift(item);
       retryQueueBytes += item.bytes;
@@ -724,10 +819,15 @@ function scheduleGlobalDebounce() {
   }
 }
 
+/**
+ * Queues `item` for the next send. `onDelivered` runs when the server
+ * accepts it; it does not run when the item is lost.
+ */
 export function enqueue(
   batchKey: string,
   item: Payload,
   bytesHint?: number,
+  onDelivered?: OnDelivered,
 ) {
   const { bytes, oversized } = measure(
     batchKey,
@@ -745,6 +845,7 @@ export function enqueue(
 
   const q = getQueue(batchKey);
   q.items.push(item);
+  q.onDelivered.push(onDelivered);
   q.bytesEstimate += bytes;
 
   // Draining a producer on the exit path can cross the
@@ -752,10 +853,19 @@ export function enqueue(
   // batch the ordinary way: no beacon, no keepalive, on
   // a document that is going away. The exit flush this
   // is nested inside sends it properly a moment later.
+  //
+  // A replay segment too big for keepalive goes at once
+  // rather than after the debounce. It can only go as a
+  // plain fetch, which a navigation cancels, so every
+  // second it waits is a second in which leaving the page
+  // loses it. Its outbox copy is also written now, while
+  // the page can still finish the write.
   if (
     !inExitFlush &&
     (q.items.length >= MAX_BATCH_SIZE ||
-      q.bytesEstimate >= MAX_BATCH_BYTES)
+      q.bytesEstimate >= MAX_BATCH_BYTES ||
+      (batchKey === REPLAY_BATCH_KEY &&
+        bytes >= KEEPALIVE_MAX_BYTES))
   ) {
     flushAll();
     return;
@@ -800,6 +910,7 @@ export function upsert(
   } else {
     const idx = q.items.length;
     q.items.push(item);
+    q.onDelivered.push(undefined);
     q.upsertMap.set(key, idx);
     q.bytesEstimate += bytes;
   }
@@ -883,6 +994,7 @@ export function flushAll(isExit = false) {
       replayBytes = q.bytesEstimate;
     }
     const batch = q.items.splice(0);
+    const callbacks = q.onDelivered.splice(0);
     q.upsertMap.clear();
     q.bytesEstimate = 0;
     const enriched = batch.map((item) => ({
@@ -892,6 +1004,7 @@ export function flushAll(isExit = false) {
     sections.push({
       type: q.batchKey,
       items: enriched,
+      onDelivered: callbacks,
     });
   }
 
@@ -917,22 +1030,31 @@ export function flushAll(isExit = false) {
     (s) => s.type !== REPLAY_BATCH_KEY,
   );
 
+  const onDeliveredOf = (secs: Section[]) =>
+    allDelivered(secs.flatMap((s) => s.onDelivered ?? []));
+
   // A replay batch too big for keepalive goes as a plain
   // fetch, which a navigation cancels. RUM events riding
   // in the same envelope would be cancelled with it, so
-  // they get a request of their own.
+  // they get a request of their own. The replay keeps a
+  // copy in the outbox until the server takes it, so a
+  // later page can send it when this one is gone.
   if (
     replay.length > 0 &&
-    others.length > 0 &&
     replayBytes >= KEEPALIVE_MAX_BYTES
   ) {
-    sendRaw(url, headers, buildEnvelope(others));
-    sendRaw(
-      url,
-      headers,
-      buildEnvelope(replay),
-      REPLAY_BATCH_KEY,
-    );
+    if (others.length > 0) {
+      sendRaw(url, headers, buildEnvelope(others), undefined, {
+        onDelivered: onDeliveredOf(others),
+      });
+    }
+    const raw = buildEnvelope(replay);
+    const outboxKey = outboxKeyOf(replay[0].items);
+    outboxSave(outboxKey, raw, config.endpoint, config.instanceId);
+    sendRaw(url, headers, raw, REPLAY_BATCH_KEY, {
+      onDelivered: onDeliveredOf(replay),
+      outboxKey,
+    });
     return;
   }
 
@@ -943,6 +1065,7 @@ export function flushAll(isExit = false) {
     replay.length > 0
       ? REPLAY_BATCH_KEY
       : undefined,
+    { onDelivered: onDeliveredOf(sections) },
   );
 }
 
@@ -951,6 +1074,7 @@ async function sendRaw(
   headers: Record<string, string>,
   raw: string,
   batchKey?: string,
+  outcome?: SendOutcome,
 ) {
   const byteLen = raw.length;
 
@@ -958,7 +1082,7 @@ async function sendRaw(
     ongoingBytes >= MAX_ONGOING_BYTES ||
     ongoingRequests >= MAX_ONGOING_REQUESTS
   ) {
-    enqueueRetry(url, headers, raw, batchKey);
+    enqueueRetry(url, headers, raw, batchKey, outcome);
     return;
   }
 
@@ -979,20 +1103,50 @@ async function sendRaw(
       bodyBytes(body, raw),
     );
     parseRateLimitHeaders(resp);
-    if (
-      resp.status === 429 ||
-      resp.status >= 500
-    ) {
-      enqueueRetry(url, headers, raw, batchKey);
+    if (isRetryable(resp.status)) {
+      enqueueRetry(url, headers, raw, batchKey, outcome);
+    } else if (resp.ok) {
+      delivered(outcome);
+    } else {
+      refused(batchKey, outcome);
     }
   } catch {
     incrTelemetry('send_failures');
-    enqueueRetry(url, headers, raw, batchKey);
+    enqueueRetry(url, headers, raw, batchKey, outcome);
   } finally {
     ongoingBytes -= byteLen;
     ongoingRequests--;
     drainRetryQueue();
   }
+}
+
+/**
+ * Sends the replay segments that earlier pages could not finish (see
+ * outbox.ts). It returns the number sent.
+ */
+export async function resendReplayOutbox(): Promise<number> {
+  if (isServerRateLimited(REPLAY_BATCH_KEY)) return 0;
+  const config = getConfig();
+  const url = `${config.endpoint}${INGEST_PATH}`;
+  const n = await resendOutbox(
+    config.endpoint,
+    config.instanceId,
+    async (raw) => {
+      const { body, encoding } = await compressBatch(raw);
+      const hdrs: Record<string, string> = {
+        'X-OODLE-INSTANCE': config.instanceId,
+        'X-API-KEY': config.apiKey,
+        'Content-Type': 'application/json',
+      };
+      if (encoding) hdrs['Content-Encoding'] = encoding;
+      const resp = await post(url, hdrs, body, bodyBytes(body, raw));
+      parseRateLimitHeaders(resp);
+      if (resp.ok) return 'sent';
+      return isRetryable(resp.status) ? 'failed' : 'refused';
+    },
+  );
+  if (n > 0) incrTelemetry('replay_outbox_resent', n);
+  return n;
 }
 
 // --- Server-driven rate limits ---

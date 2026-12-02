@@ -11,6 +11,8 @@ interface TelemetryCounters {
   retry_drops: number;
   transport_drops: number;
   exit_send_failures: number;
+  /** Replay segments that a later page sent for an earlier one. */
+  replay_outbox_resent: number;
   replay_events_dropped: number;
   replay_rebases: number;
   replay_overload_pauses: number;
@@ -32,6 +34,7 @@ const counters: TelemetryCounters = {
   retry_drops: 0,
   transport_drops: 0,
   exit_send_failures: 0,
+  replay_outbox_resent: 0,
   replay_events_dropped: 0,
   replay_rebases: 0,
   replay_overload_pauses: 0,

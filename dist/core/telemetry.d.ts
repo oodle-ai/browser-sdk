@@ -6,6 +6,8 @@ interface TelemetryCounters {
     retry_drops: number;
     transport_drops: number;
     exit_send_failures: number;
+    /** Replay segments that a later page sent for an earlier one. */
+    replay_outbox_resent: number;
     replay_events_dropped: number;
     replay_rebases: number;
     replay_overload_pauses: number;

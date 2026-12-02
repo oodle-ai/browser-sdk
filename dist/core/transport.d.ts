@@ -1,5 +1,7 @@
 export declare const SDK_VERSION: string;
 type Payload = Record<string, unknown>;
+/** Runs when the server has accepted the item it was queued with. */
+type OnDelivered = () => void;
 /**
  * Registers work that must run when the page goes away for good
  * (pagehide), before the exit flush. Unlike the exit flush hook, it does
@@ -14,7 +16,11 @@ export declare function onPageExit(fn: () => void): () => void;
  * later event until a new full snapshot is taken.
  */
 export declare function setReplayDropHandler(cb: () => void): void;
-export declare function enqueue(batchKey: string, item: Payload, bytesHint?: number): void;
+/**
+ * Queues `item` for the next send. `onDelivered` runs when the server
+ * accepts it; it does not run when the item is lost.
+ */
+export declare function enqueue(batchKey: string, item: Payload, bytesHint?: number, onDelivered?: OnDelivered): void;
 /**
  * Queues `item`, replacing a queued item with the same key.
  * `merge` sees the item being replaced and the new one, so a
@@ -37,6 +43,11 @@ export declare function upsert(batchKey: string, key: string, item: Payload, mer
  */
 export declare function setExitFlushHook(fn: (() => void) | null): void;
 export declare function flushAll(isExit?: boolean): void;
+/**
+ * Sends the replay segments that earlier pages could not finish (see
+ * outbox.ts). It returns the number sent.
+ */
+export declare function resendReplayOutbox(): Promise<number>;
 export declare function isServerRateLimited(category: string): boolean;
 export declare function setReinitCallback(cb: () => void): void;
 export declare function initTransportListeners(): void;

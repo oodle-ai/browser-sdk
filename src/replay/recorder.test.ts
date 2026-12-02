@@ -60,15 +60,21 @@ let rateLimited = false;
  */
 let exitFlushHook: (() => void) | null = null;
 
+/** What the transport calls when it loses a replay segment. */
+let dropHandler: (() => void) | null = null;
+
 vi.mock('../core/transport', () => ({
   onPageExit: () => () => {},
   enqueue: (
     key: string,
     payload: any,
     bytesHint?: number,
-  ) => enqueued.push({ key, payload, bytesHint }),
+    onDelivered?: () => void,
+  ) => enqueued.push({ key, payload, bytesHint, onDelivered }),
   isServerRateLimited: () => rateLimited,
-  setReplayDropHandler: () => {},
+  setReplayDropHandler: (fn: () => void) => {
+    dropHandler = fn;
+  },
   setExitFlushHook: (fn: (() => void) | null) => {
     exitFlushHook = fn;
   },
@@ -180,6 +186,48 @@ describe('replay recorder', () => {
       sent.map((e) => e.timestamp),
     );
     expect(takeFullSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('marks the session playable only when the server accepts a snapshot', () => {
+    // A replay id on the RUM events puts the session in the
+    // replay list. A segment that is queued, or sent, can still
+    // be lost, and the list then shows a replay with nothing to
+    // draw.
+    emit(fullSnapshot(Date.now()));
+    vi.advanceTimersByTime(10_000);
+    expect(enqueued).toHaveLength(1);
+    expect(recorder.hasReplayFlushed()).toBe(false);
+
+    enqueued[0].onDelivered();
+    expect(recorder.hasReplayFlushed()).toBe(true);
+    expect(recorder.hasReplayFlushed('other-session')).toBe(false);
+  });
+
+  it('does not mark the session playable for a segment without a snapshot', () => {
+    emit(incremental(Date.now()));
+    vi.advanceTimersByTime(10_000);
+    expect(enqueued).toHaveLength(1);
+    expect(enqueued[0].onDelivered).toBeUndefined();
+    expect(recorder.hasReplayFlushed()).toBe(false);
+  });
+
+  it('ignores an answer that arrives after the replay stopped', async () => {
+    emit(fullSnapshot(Date.now()));
+    vi.advanceTimersByTime(10_000);
+    const late = enqueued[0].onDelivered;
+    recorder.stopReplay();
+    await recorder.initReplay();
+    late();
+    expect(recorder.hasReplayFlushed()).toBe(false);
+  });
+
+  it('takes a new snapshot when the transport loses a segment', () => {
+    emit(fullSnapshot(Date.now()));
+    vi.advanceTimersByTime(10_000);
+    expect(takeFullSnapshot).not.toHaveBeenCalled();
+    dropHandler?.();
+    vi.advanceTimersByTime(10_000);
+    expect(takeFullSnapshot).toHaveBeenCalled();
   });
 
   it('flushes on a fixed interval even while events keep arriving', () => {

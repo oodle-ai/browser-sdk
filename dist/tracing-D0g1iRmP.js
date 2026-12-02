@@ -1,4 +1,4 @@
-import { r as g, s as U, c as P, a as h } from "./index-BV5frsB-.js";
+import { r as g, s as U, c as P, a as h } from "./index-i4WOV3LA.js";
 const A = ["url.full", "http.url"], E = {
   onStart() {
   },

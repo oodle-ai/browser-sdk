@@ -1179,7 +1179,7 @@ async function fc(e) {
     return sn(e);
   }
 }
-const dc = "0.8.1", vo = 5e3, Li = 50, Ri = 5e5, wo = 256e3, oe = "replay", Oi = 8e4, xi = 32, pc = 2e7, mc = 5, hc = 1e3, yc = 6e4, gc = 500, Pi = 63e3;
+const dc = "0.9.0", vo = 5e3, Li = 50, Ri = 5e5, wo = 256e3, oe = "replay", Oi = 8e4, xi = 32, pc = 2e7, mc = 5, hc = 1e3, yc = 6e4, gc = 500, Pi = 63e3;
 let Yt = 0;
 function Di() {
   return Pi - Yt;
@@ -3114,7 +3114,7 @@ async function dt() {
 }
 async function Il() {
   if (!se) return;
-  const { record: e } = await import("./rrweb-tAQcZJyB.js");
+  const { record: e } = await import("./rrweb-Bq47Sesm.js");
   if (!se || fe || j) return;
   ue = e, Pe = !1, ie = 0, Re = Date.now(), Qr.reset(), Gt = 0, ps(
     x().replayDeferMutations !== !1,
@@ -4246,7 +4246,7 @@ const If = {
       e.replaySampleRate ?? 100
     ), Ae = !0, mi(), Gl(), Eo(), xa(), Ya(), Cc(() => {
       Eo();
-    }), e.sessionReplay !== !1 && _i() && Ol(), jl(), e.openTelemetry && import("./tracing-Boc8rSkU.js").then(
+    }), e.sessionReplay !== !1 && _i() && Ol(), jl(), e.openTelemetry && import("./tracing-D6p95CCZ.js").then(
       (t) => t.initOtelTracing(e)
     ).catch((t) => {
       console.warn(

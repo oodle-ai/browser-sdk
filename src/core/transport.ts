@@ -56,6 +56,17 @@ function bodyBytes(body: BodyInit, raw: string): number {
 }
 
 /**
+ * `url` with the device clock at this moment (`sent_at`, epoch ms). The
+ * receiver compares it with its own clock and moves the request's events
+ * by the difference, so a device whose clock is set wrong still sends
+ * events at the right time. Stamp it when the request goes out, not when
+ * the batch is built: a retry goes out later.
+ */
+export function stampSentAt(url: string): string {
+  return `${url}${url.includes('?') ? '&' : '?'}sent_at=${Date.now()}`;
+}
+
+/**
  * POSTs with keepalive when the body fits the room left
  * in the quota, so a send in progress survives a
  * navigation.
@@ -69,7 +80,7 @@ async function post(
   const keepalive = bytes < keepaliveRoom();
   if (keepalive) keepaliveBytesInFlight += bytes;
   try {
-    return await fetch(url, {
+    return await fetch(stampSentAt(url), {
       method: 'POST',
       headers,
       body,
@@ -484,7 +495,7 @@ function sendPieceOnExit(
   if (bytes < budget.room) {
     budget.room -= bytes;
     keepaliveBytesInFlight += bytes;
-    fetch(url, {
+    fetch(stampSentAt(url), {
       method: 'POST',
       headers: hdrs,
       body,
@@ -495,7 +506,7 @@ function sendPieceOnExit(
         // Refused because something outside this
         // module's count (an earlier beacon) still
         // holds quota. Still worth a plain try.
-        fetch(url, {
+        fetch(stampSentAt(url), {
           method: 'POST',
           headers: hdrs,
           body,
@@ -536,7 +547,7 @@ function sendPieceOnExit(
     return;
   }
 
-  fetch(url, {
+  fetch(stampSentAt(url), {
     method: 'POST',
     headers: hdrs,
     body,
@@ -561,11 +572,12 @@ function trySendBeacon(
   ) {
     return false;
   }
-  const beaconUrl =
+  const beaconUrl = stampSentAt(
     url +
-    `?api_key=${encodeURIComponent(
-      getConfig().apiKey,
-    )}`;
+      `?api_key=${encodeURIComponent(
+        getConfig().apiKey,
+      )}`,
+  );
   try {
     return navigator.sendBeacon(
       beaconUrl,

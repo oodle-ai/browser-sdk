@@ -51,6 +51,14 @@ interface TabState {
   replaySegmentSeq: number;
   /** Replay segments go to the pre-tab path. */
   legacyReplay: boolean;
+  /**
+   * The path of the last view of this tab in its session. It is in
+   * sessionStorage, so it outlives a page load: a site that loads a page
+   * for each move still knows the page before.
+   */
+  lastViewPath: string;
+  /** The session of lastViewPath: a move is between two views of one session. */
+  lastViewSession: string;
 }
 
 export function generateId(): string {
@@ -186,6 +194,8 @@ function loadTab(): TabState | null {
       actionCount: p.actionCount ?? 0,
       replaySegmentSeq: p.replaySegmentSeq ?? 0,
       legacyReplay: p.legacyReplay ?? false,
+      lastViewPath: p.lastViewPath ?? '',
+      lastViewSession: p.lastViewSession ?? '',
     };
     memTab = loaded;
     return loaded;
@@ -271,6 +281,8 @@ function adoptLegacy(now: number): boolean {
     actionCount: p.actionCount ?? 0,
     replaySegmentSeq: p.replaySegmentSeq ?? 0,
     legacyReplay: true,
+    lastViewPath: '',
+    lastViewSession: '',
   });
   try {
     tabStore()?.removeItem(LEGACY_KEY);
@@ -319,6 +331,8 @@ function currentTab(): TabState {
       actionCount: 0,
       replaySegmentSeq: 0,
       legacyReplay: false,
+      lastViewPath: '',
+      lastViewSession: '',
     };
     saveTabNow(t);
   }
@@ -640,6 +654,22 @@ export function incrementSessionCount(eventType: string) {
     t.actionCount++;
   }
   saveTabSoon(t);
+}
+
+/**
+ * Records `path` as this tab's current view and returns the path of
+ * the view before it in this session, or '' for the first view. Saved
+ * at once: the next page load of the tab reads it.
+ */
+export function swapLastViewPath(path: string): string {
+  const sid = getSessionId();
+  if (!sid) return '';
+  const t = currentTab();
+  const previous = t.lastViewSession === sid ? t.lastViewPath : '';
+  t.lastViewPath = path;
+  t.lastViewSession = sid;
+  saveTabNow(t);
+  return previous;
 }
 
 export function getSessionCounts(): {

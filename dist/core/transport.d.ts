@@ -1,4 +1,12 @@
 export declare const SDK_VERSION: string;
+/**
+ * `url` with the device clock at this moment (`sent_at`, epoch ms). The
+ * receiver compares it with its own clock and moves the request's events
+ * by the difference, so a device whose clock is set wrong still sends
+ * events at the right time. Stamp it when the request goes out, not when
+ * the batch is built: a retry goes out later.
+ */
+export declare function stampSentAt(url: string): string;
 type Payload = Record<string, unknown>;
 /**
  * Registers work that must run when the page goes away for good

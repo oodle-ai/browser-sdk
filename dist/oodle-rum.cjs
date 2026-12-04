@@ -1,1 +1,1 @@
-"use strict";Object.defineProperty(exports,Symbol.toStringTag,{value:"Module"});const e=require("./index-BPF4NU01.cjs");exports.OodleRum=e.OodleRum;
+"use strict";Object.defineProperty(exports,Symbol.toStringTag,{value:"Module"});const e=require("./index-BGnW7aaX.cjs");exports.OodleRum=e.OodleRum;

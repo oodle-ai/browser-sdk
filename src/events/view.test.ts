@@ -48,8 +48,19 @@ beforeEach(async () => {
 
 afterEach(() => {
   view.destroyViews();
+  setVisibility('visible');
   vi.useRealTimers();
 });
+
+function setVisibility(state: 'visible' | 'hidden') {
+  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+}
+
+function switchTab(state: 'visible' | 'hidden', at: number) {
+  vi.setSystemTime(at);
+  setVisibility(state);
+  document.dispatchEvent(new Event('visibilitychange'));
+}
 
 describe('views', () => {
   it('sends the first view at once, as the page load', () => {
@@ -106,6 +117,90 @@ describe('views', () => {
     view.flushViewUpdate();
     view.countInView({ event_type: 'resource' });
     expect(updates(id)).toHaveLength(n);
+  });
+
+  it('ends a view at the end of its session when the next session starts', () => {
+    const id = view.currentViewId();
+    const start = Date.parse(updates(id)[0].view_start);
+    // The session timed out; the user comes back much later, and the
+    // first click starts the next session.
+    endedAt = start + 20 * 60_000;
+    vi.setSystemTime(start + 50 * 60_000);
+    sessionId = 'session-2';
+    renew!('session-1', 'session-2');
+    const end = sent.filter((e) => e.data.view_id === id).at(-1)!;
+    expect(end.sid).toBe('session-1');
+    expect(end.data.view_is_active).toBe(0);
+    expect(Date.parse(end.data.timestamp)).toBe(endedAt);
+    expect(end.data.view_time_spent_ms).toBe(20 * 60_000);
+  });
+
+  it('ends a view at the end of its session when the page closes after it', () => {
+    const id = view.currentViewId();
+    const start = Date.parse(updates(id)[0].view_start);
+    endedAt = start + 20 * 60_000;
+    vi.setSystemTime(start + 3 * 60 * 60_000);
+    window.dispatchEvent(new Event('pagehide'));
+    const end = updates(id).at(-1)!;
+    expect(end.view_is_active).toBe(0);
+    expect(end.view_time_spent_ms).toBe(20 * 60_000);
+  });
+
+  it('ends a view at the hide when its session ended while the tab was hidden', () => {
+    const id = view.currentViewId();
+    const start = Date.parse(updates(id)[0].view_start);
+    switchTab('hidden', start + 40_000);
+    // No activity for the session timeout: the session ended while the
+    // user was away from the tab.
+    endedAt = start + 40_000 + 15 * 60_000;
+    switchTab('visible', start + 51 * 60_000);
+    const end = updates(id).at(-1)!;
+    expect(end.view_is_active).toBe(0);
+    expect(Date.parse(end.timestamp)).toBe(start + 40_000);
+    expect(end.view_time_spent_ms).toBe(40_000);
+    expect(view.currentViewId()).toBe('');
+
+    const n = updates(id).length;
+    sessionId = 'session-2';
+    renew!('session-1', 'session-2');
+    expect(updates(id)).toHaveLength(n);
+    expect(sent.at(-1)!.sid).toBe('session-2');
+  });
+
+  it('ends a view that started in a hidden tab at its start', () => {
+    setVisibility('hidden');
+    window.history.pushState(null, '', '/background');
+    const id = view.currentViewId();
+    const start = Date.parse(updates(id)[0].view_start);
+    endedAt = start + 15 * 60_000;
+    switchTab('visible', start + 40 * 60_000);
+    const end = updates(id).at(-1)!;
+    expect(end.view_is_active).toBe(0);
+    expect(end.view_time_spent_ms).toBe(0);
+  });
+
+  it('forgets a hide that the user came back from', () => {
+    const id = view.currentViewId();
+    const start = Date.parse(updates(id)[0].view_start);
+    switchTab('hidden', start + 10_000);
+    switchTab('visible', start + 20_000);
+    expect(updates(id).at(-1)!.view_is_active).toBe(1);
+    endedAt = start + 30 * 60_000;
+    vi.setSystemTime(start + 5 * 60 * 60_000);
+    view.flushViewUpdate();
+    expect(updates(id).at(-1)!.view_time_spent_ms).toBe(30 * 60_000);
+  });
+
+  it('keeps the time spent of an ended view when a late count updates it', () => {
+    const first = view.currentViewId();
+    const start = Date.parse(updates(first)[0].view_start);
+    vi.setSystemTime(start + 60_000);
+    window.history.pushState(null, '', '/next');
+    vi.setSystemTime(start + 3 * 60_000);
+    view.countInView({ event_type: 'action', view_id: first });
+    const last = updates(first).at(-1)!;
+    expect(last.view_action_count).toBe(1);
+    expect(last.view_time_spent_ms).toBe(60_000);
   });
 
   it('treats a hash route as a path', () => {

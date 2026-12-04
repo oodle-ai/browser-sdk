@@ -48,12 +48,17 @@ interface ViewState {
   urlPath: string;
   seq: number;
   active: boolean;
-  /** Set when the view ended with its session: the session's end. */
+  /**
+   * When the view ended, as epoch ms. An update sent after that, for a
+   * late count, keeps this time, so the view does not grow after its end.
+   */
   endEpoch?: number;
-  /** The update that ended the view with its session was sent. */
-  expirySent?: boolean;
+  /** The view ended with its session and sends nothing more. */
+  closed?: boolean;
   /** When the tab was first hidden during this view, as epoch ms. */
   hiddenAt?: number;
+  /** When the tab was hidden, while it stays hidden, as epoch ms. */
+  hiddenSince?: number;
   actionCount: number;
   errorCount: number;
   resourceCount: number;
@@ -119,6 +124,11 @@ function newView(
     cls: { value: 0, windowValue: 0, windowStart: 0, last: 0 },
     interactions: new Map(),
     cancelIdle: null,
+    // A view can start in a hidden tab, as a page opened in the background.
+    hiddenSince:
+      typeof document !== 'undefined' && document.visibilityState === 'hidden'
+        ? startEpoch
+        : undefined,
   };
 }
 
@@ -133,8 +143,7 @@ function inpOf(v: ViewState): number {
 }
 
 function viewData(v: ViewState): Record<string, unknown> {
-  // A view that ended with its session is dated at the session's end,
-  // not when the tab next woke up.
+  // An ended view is dated at its end, not when its last update is sent.
   const now = v.endEpoch ?? Date.now();
   const vitals = v.vitals;
   const isPageLoad = v.loadingType === 'initial_load' && v.loadingTimeMs > 0;
@@ -173,26 +182,37 @@ function viewData(v: ViewState): Record<string, unknown> {
   };
 }
 
+/**
+ * When a view of an ended session ended. A tab that was hidden when the
+ * session ended was left at the hide: the session timed out because no
+ * tab was in use, so the time after the hide is not time on the view.
+ */
+function endWithSession(v: ViewState, sessionEnd: number): number {
+  const hid = v.hiddenSince;
+  const end = hid !== undefined && hid < sessionEnd ? hid : sessionEnd;
+  return Math.max(v.startEpoch, end);
+}
+
 function sendUpdate(v: ViewState) {
-  if (!emit || !v.sessionId) return;
+  if (!emit || !v.sessionId || v.closed) return;
   // A view lives no longer than its session. A tab left open used to
   // keep sending updates under its expired session (on each hide, on
   // each count), which stretched the session past its timeout and its
   // maximum length and grew the view's time spent for hours. The view
   // now ends at the session's end with one last update, and sends
-  // nothing after it.
-  if (v.endEpoch !== undefined) {
-    if (v.expirySent) return;
-    v.expirySent = true;
-  } else if (v.active) {
-    const ended = sessionEndedAt(v.sessionId);
-    if (ended !== null) {
-      v.active = false;
-      v.endEpoch = Math.max(v.startEpoch, ended);
-      v.expirySent = true;
-      if (v.cancelIdle) v.cancelIdle();
-      if (current === v) current = null;
+  // nothing after it. This check also runs for a view that ends now
+  // (the next session starts, the page closes, the route changes):
+  // that end comes when the user is back, long after the session ended.
+  const ended = sessionEndedAt(v.sessionId);
+  if (ended !== null) {
+    v.endEpoch = Math.min(v.endEpoch ?? Infinity, endWithSession(v, ended));
+    v.active = false;
+    v.closed = true;
+    if (v.cancelIdle) {
+      v.cancelIdle();
+      v.cancelIdle = null;
     }
+    if (current === v) current = null;
   }
   v.seq++;
   emit(viewData(v), v.sessionId);
@@ -240,6 +260,7 @@ function endView() {
     updateTimer = null;
   }
   v.active = false;
+  v.endEpoch = Date.now();
   sendUpdate(v);
   current = null;
 }
@@ -480,13 +501,25 @@ export function initViews(
 
   // Hidden: the last chance to send while the page may die.
   // The view stays active; the user may come back.
-  const onHidden = () => {
+  const onVisibility = () => {
+    const v = current;
     if (document.visibilityState === 'hidden') {
-      if (current && current.hiddenAt === undefined) current.hiddenAt = Date.now();
+      if (v) {
+        const now = Date.now();
+        if (v.hiddenAt === undefined) v.hiddenAt = now;
+        if (v.hiddenSince === undefined) v.hiddenSince = now;
+      }
       flushViewUpdate();
+      return;
     }
+    if (!v || v.hiddenSince === undefined) return;
+    // Back to a tab whose session ended while it was hidden: end the
+    // view at the hide now. The next click starts the next session,
+    // and by then the tab no longer knows that it was hidden.
+    if (sessionEndedAt(v.sessionId) !== null) flushViewUpdate();
+    v.hiddenSince = undefined;
   };
-  document.addEventListener('visibilitychange', onHidden);
+  document.addEventListener('visibilitychange', onVisibility);
   const onPageHide = () => {
     endView();
     pageLeft = true;
@@ -518,7 +551,7 @@ export function initViews(
     history.replaceState = origReplace;
     window.removeEventListener('popstate', onLocationChange);
     window.removeEventListener('hashchange', onLocationChange);
-    document.removeEventListener('visibilitychange', onHidden);
+    document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', onPageHide);
     window.removeEventListener('pageshow', onPageShow);
     offRenew();

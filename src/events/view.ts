@@ -28,6 +28,7 @@ import {
   getSessionId,
   onSessionRenewed,
   sessionEndedAt,
+  swapLastViewPath,
 } from '../core/session';
 import { waitForIdle } from '../core/activity';
 
@@ -46,6 +47,8 @@ interface ViewState {
   startPerf: number;
   url: string;
   urlPath: string;
+  /** The path of the view before this one in the tab, or ''. */
+  previousPath: string;
   seq: number;
   active: boolean;
   /**
@@ -104,14 +107,18 @@ function newView(
   startEpoch: number,
   startPerf: number,
 ): ViewState {
+  const sessionId = getSessionId();
+  const urlPath = maskPath(window.location.pathname);
   return {
     id: generateId(),
-    sessionId: getSessionId(),
+    sessionId,
     loadingType,
     startEpoch,
     startPerf,
     url: urlOf(window.location),
-    urlPath: maskPath(window.location.pathname),
+    urlPath,
+    // Every view of the tab starts here, the first of a page load too.
+    previousPath: sessionId ? swapLastViewPath(urlPath) : '',
     seq: 0,
     active: true,
     actionCount: 0,
@@ -166,6 +173,9 @@ function viewData(v: ViewState): Record<string, unknown> {
     view_frustration_count: v.frustrationCount,
     view_url: v.url,
     view_url_path: v.urlPath,
+    // The page this view was reached from, so that the moves between
+    // pages can be counted from each view alone.
+    view_previous_path: v.previousPath,
     page_load_ms: Math.round(v.loadingTimeMs),
     lcp_ms: vitals.lcp ?? 0,
     fcp_ms: vitals.fcp ?? 0,

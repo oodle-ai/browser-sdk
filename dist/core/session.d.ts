@@ -83,6 +83,12 @@ export declare function isReplaySampled(): boolean;
 export declare function initSessionListeners(): void;
 export declare function destroySessionListeners(): void;
 export declare function incrementSessionCount(eventType: string): void;
+/**
+ * Records `path` as this tab's current view and returns the path of
+ * the view before it in this session, or '' for the first view. Saved
+ * at once: the next page load of the tab reads it.
+ */
+export declare function swapLastViewPath(path: string): string;
 export declare function getSessionCounts(): {
     viewCount: number;
     errorCount: number;

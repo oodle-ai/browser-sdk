@@ -91,3 +91,30 @@ export function markedLevel(node: Node): PrivacyLevel | undefined {
   }
   return found;
 }
+
+/**
+ * What the Datadog marker of one element adds to the masking of the
+ * privacyLevels other than 'mask-strict'. It only adds: an `allow`
+ * marker, or a weaker one inside a stronger one, shows nothing.
+ */
+export function withDatadogMark(
+  outerLevel: PrivacyLevel,
+  attr: (name: string) => string | null | undefined,
+): PrivacyLevel {
+  const classes = (attr('class') ?? '').split(/\s+/);
+  const marked = (level: PrivacyLevel) =>
+    attr('data-dd-privacy') === level ||
+    classes.includes('dd-privacy-' + level);
+  if (outerLevel === 'mask' || marked('mask')) return 'mask';
+  return marked('mask-user-input') ? 'mask-user-input' : outerLevel;
+}
+
+/** The same for a live node and all the elements around it. */
+export function datadogLevel(node: Node): PrivacyLevel {
+  let found: PrivacyLevel = 'allow';
+  for (let n: any = node; n; n = outer(n)) {
+    if (n.nodeType !== 1) continue;
+    found = withDatadogMark(found, (a) => n.getAttribute(a));
+  }
+  return found;
+}

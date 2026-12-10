@@ -17,3 +17,11 @@ export declare function ownLevel(tagName: string, attr: (name: string) => string
  * lift the hiding.
  */
 export declare function markedLevel(node: Node): PrivacyLevel | undefined;
+/**
+ * What the Datadog marker of one element adds to the masking of the
+ * privacyLevels other than 'mask-strict'. It only adds: an `allow`
+ * marker, or a weaker one inside a stronger one, shows nothing.
+ */
+export declare function withDatadogMark(outerLevel: PrivacyLevel, attr: (name: string) => string | null | undefined): PrivacyLevel;
+/** The same for a live node and all the elements around it. */
+export declare function datadogLevel(node: Node): PrivacyLevel;

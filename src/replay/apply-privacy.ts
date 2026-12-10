@@ -1,17 +1,22 @@
 /**
- * The masking of privacyLevel 'mask-strict'. rrweb's own mask options
- * cannot unmask one element, mask an attribute, or see text that is
- * directly in a shadow root, so one pass here masks each event before
- * the SDK keeps it. The rules follow `mask` of the Datadog browser SDK.
+ * The masking that rrweb's own options cannot do: unmask one element,
+ * mask an attribute, or see text that is directly in a shadow root. One
+ * pass here masks each event before the SDK keeps it. The rules follow
+ * the Datadog browser SDK.
+ *
+ * Under 'mask-strict' (`strict`) all is masked unless a marker shows it.
+ * At the other levels only what a Datadog marker covers is masked.
  */
 import {
+  datadogLevel,
   HIDDEN_SELECTOR,
   markedLevel,
   ownLevel,
   type PrivacyLevel,
+  withDatadogMark,
 } from '../core/privacy-level';
 
-/** The rrweb options that go with this pass. */
+/** The rrweb options that go with this pass under 'mask-strict'. */
 export const STRICT_RECORD_OPTIONS = {
   // The pass masks. This is a second guard for passwords.
   maskInputOptions: { password: true },
@@ -141,6 +146,7 @@ function maskTree(
   rootLevel: PrivacyLevel,
   rootParentTag: string,
   getNode: GetNode,
+  strict: boolean,
 ) {
   // A loop, because a deep page must not overflow the stack.
   const pending = [{ node: root, level: rootLevel, parentTag: rootParentTag }];
@@ -151,8 +157,11 @@ function maskTree(
     if (node.type === ELEMENT_NODE) {
       tag = String(node.tagName).toUpperCase();
       const attributes = node.attributes ?? {};
-      if (level !== 'hidden') {
-        level = ownLevel(tag, (a) => attributes[a] as string) ?? level;
+      const attr = (a: string) => attributes[a] as string;
+      if (!strict) {
+        level = withDatadogMark(level, attr);
+      } else if (level !== 'hidden') {
+        level = ownLevel(tag, attr) ?? level;
       }
       maskAttributes(
         attributes,
@@ -175,18 +184,24 @@ function maskTree(
 const tagOf = (node: any): string =>
   String((node?.nodeType === 1 ? node : node?.host)?.tagName ?? '').toUpperCase();
 
-export function applyPrivacy(event: any, getNode: GetNode): void {
+export function applyPrivacy(
+  event: any,
+  getNode: GetNode,
+  strict: boolean,
+): void {
   const data = event.data;
   if (event.type === FULL_SNAPSHOT) {
     if (!data?.node) return;
-    maskTree(data.node, 'mask', '', getNode);
+    maskTree(data.node, strict ? 'mask' : 'allow', '', getNode, strict);
     return;
   }
   if (event.type !== INCREMENTAL_SNAPSHOT || !data) return;
 
   // A node that is gone has an unknown place, so mask it.
-  const levelOf = (node: any): PrivacyLevel =>
-    (node && markedLevel(node)) || 'mask';
+  const levelOf = (node: any): PrivacyLevel => {
+    if (!node) return 'mask';
+    return strict ? (markedLevel(node) ?? 'mask') : datadogLevel(node);
+  };
 
   if (data.source === INPUT) {
     const node = getNode(data.id);
@@ -200,7 +215,7 @@ export function applyPrivacy(event: any, getNode: GetNode): void {
 
   for (const add of data.adds ?? []) {
     const parent = getNode(add.node.id)?.parentNode ?? getNode(add.parentId);
-    maskTree(add.node, levelOf(parent), tagOf(parent), getNode);
+    maskTree(add.node, levelOf(parent), tagOf(parent), getNode, strict);
   }
   for (const change of data.texts ?? []) {
     const node = getNode(change.id);

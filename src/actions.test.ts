@@ -65,6 +65,26 @@ describe('click actions', () => {
     });
   });
 
+  it('name the page of the click, not the page that it opened', async () => {
+    vi.doMock('./events/view', () => ({
+      currentViewId: () => 'v1',
+      currentViewPath: () => location.pathname,
+      currentViewUrl: () => location.href,
+    }));
+    await load();
+    history.replaceState(null, '', '/login');
+    const clicked = location.href;
+    document.body.innerHTML = '<a id="a">Forgot password</a>';
+    clickOn('a');
+    history.replaceState(null, '', '/reset-password');
+    await settle();
+    expect(sent[0]).toMatchObject({
+      view_url: clicked,
+      view_url_path: '/login',
+    });
+    vi.doUnmock('./events/view');
+  });
+
   it("send no text with actionText 'mask'", async () => {
     await load({ actionText: 'mask' });
     document.body.innerHTML = '<span id="s">Delete table salaries</span>';

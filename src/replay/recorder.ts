@@ -856,9 +856,11 @@ async function doStartRecording(): Promise<void> {
       emit(event: eventWithTime) {
         try {
           // A failure here drops the event, which is the safe side.
-          if (replayConfig!.privacyLevel === 'mask-strict') {
-            applyPrivacy(event, (id) => record.mirror.getNode(id));
-          }
+          applyPrivacy(
+            event,
+            (id) => record.mirror.getNode(id),
+            replayConfig!.privacyLevel === 'mask-strict',
+          );
           handleEvent(event);
         } catch {
           incrTelemetry('replay_emit_errors');

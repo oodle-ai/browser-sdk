@@ -20,7 +20,7 @@ function start(): unknown[] {
   const events: unknown[] = [];
   stop = record({
     emit: (e) => {
-      applyPrivacy(e, (id) => record.mirror.getNode(id));
+      applyPrivacy(e, (id) => record.mirror.getNode(id), true);
       events.push(e);
     },
     ...STRICT_RECORD_OPTIONS,
@@ -180,5 +180,97 @@ describe("markers under 'mask-strict'", () => {
     const out = await recorded('<b data-testid="row" data-dd-action-name="Open">t</b>');
     expect(out).toContain('"data-testid":"row"');
     expect(out).toContain('"data-dd-action-name":"Open"');
+  });
+});
+
+describe('Datadog markers at the other levels, on all that they cover', () => {
+  // The options of the recorder under 'allow', which masks the least.
+  const startAllow = () => {
+    const events: unknown[] = [];
+    stop = record({
+      emit: (e) => {
+        applyPrivacy(e, (id) => record.mirror.getNode(id), false);
+        events.push(e);
+      },
+      maskAllInputs: false,
+      blockSelector: BLOCK_SELECTOR,
+      maskTextSelector: MASK_TEXT_SELECTOR,
+      slimDOMOptions: 'all',
+    });
+    return events;
+  };
+  const fields = (v: string) =>
+    `<a href="/${v}-href" title="${v}-title" data-user="${v}-data">a</a>` +
+    `<img src="/${v}.png" alt="${v}-alt">` +
+    `<input value="${v}-input"><input type="hidden" value="${v}-hidden">` +
+    `<textarea>${v}-area</textarea>`;
+
+  it.each(['data-dd-privacy="mask"', 'class="dd-privacy-mask"'])(
+    'masks attributes and values under %s',
+    async (marker) => {
+      document.body.innerHTML = `<div ${marker}>${fields('secret')}</div>`;
+      const events = startAllow();
+      await tick();
+
+      expect(JSON.stringify(events)).not.toContain('secret');
+    },
+  );
+
+  it('masks only values under mask-user-input', async () => {
+    document.body.innerHTML =
+      '<div data-dd-privacy="mask-user-input" title="public-title">' +
+      '<input value="secret-1"><input type="hidden" value="secret-2">' +
+      '<textarea>secret-3</textarea>public-text</div>';
+    const events = startAllow();
+    await tick();
+
+    expect(JSON.stringify(events)).not.toContain('secret');
+    expect(JSON.stringify(events)).toContain('public-title');
+    expect(JSON.stringify(events)).toContain('public-text');
+  });
+
+  it('masks what changes later under a marker', async () => {
+    document.body.innerHTML =
+      '<div id="d" data-dd-privacy="mask"><input id="i"><a id="a">t</a></div>';
+    const events = startAllow();
+    const input = document.getElementById('i') as HTMLInputElement;
+    input.value = 'secret-typed';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('a')!.setAttribute('href', '/secret-href');
+    const added = document.createElement('div');
+    added.innerHTML = fields('secret');
+    document.getElementById('d')!.appendChild(added);
+    await tick();
+
+    expect(JSON.stringify(events)).not.toContain('secret');
+  });
+
+  it('lets no marker inside show what an outer marker masks', async () => {
+    document.body.innerHTML =
+      '<div data-dd-privacy="mask">' +
+      '<div data-dd-privacy="allow"><input value="secret-1"></div>' +
+      '<div data-dd-privacy="mask-user-input" title="secret-2">t</div></div>';
+    const events = startAllow();
+    await tick();
+
+    expect(JSON.stringify(events)).not.toContain('secret');
+  });
+
+  it('changes nothing that has no Datadog marker', async () => {
+    document.body.innerHTML =
+      fields('public') +
+      `<div data-oodle-privacy="mask">${fields('kept')}</div>` +
+      '<div data-dd-privacy="allow"><input value="public-allow"></div>';
+    const events = startAllow();
+    await tick();
+    const out = JSON.stringify(events);
+
+    for (const v of ['public', 'kept']) {
+      for (const f of ['href', 'title', 'data', 'alt', 'input', 'hidden']) {
+        expect(out).toContain(`${v}-${f}`);
+      }
+    }
+    expect(out).toContain('public-area');
+    expect(out).toContain('public-allow');
   });
 });

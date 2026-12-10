@@ -535,9 +535,15 @@ each level, so you can use whichever fits your templates:
 <span class="oodle-privacy-mask">...</span>
 ```
 
-The Datadog markers work in the same way: `data-dd-privacy="hidden"`,
-`data-dd-privacy="mask"`, `.dd-privacy-hidden` and `.dd-privacy-mask`.
-Other Datadog values have an effect only under `'mask-strict'`.
+The Datadog markers work too, at every `privacyLevel`, as attributes or
+as `dd-privacy-*` classes:
+
+- `data-dd-privacy="hidden"` — the element is not recorded
+- `data-dd-privacy="mask"` — masks its text, field values, `title`,
+  `alt`, `placeholder`, link URLs, `data-*` attributes and images
+- `data-dd-privacy="mask-user-input"` — masks its field values
+- `data-dd-privacy="allow"` — shows content only under `'mask-strict'`.
+  At other levels it has no effect
 
 Use `hidden` when the element itself is sensitive, and `mask` when only its
 contents are. `hidden` is also the way to keep a subtree that is very large

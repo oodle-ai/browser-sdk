@@ -548,13 +548,16 @@ export function destroyActions() {
   emit = null;
 }
 
-const ACTION_NAME_ATTR = 'data-oodle-action-name';
+// The Datadog attribute names a click too.
+const ACTION_NAME_ATTRS = ['data-oodle-action-name', 'data-dd-action-name'];
 
 function getChosenActionName(el: HTMLElement): string | null {
   try {
-    const named =
-      typeof el.closest === 'function' ? el.closest(`[${ACTION_NAME_ATTR}]`) : null;
-    const v = named?.getAttribute(ACTION_NAME_ATTR)?.trim();
+    const selector = ACTION_NAME_ATTRS.map((a) => `[${a}]`).join(',');
+    const named = typeof el.closest === 'function' ? el.closest(selector) : null;
+    const v = ACTION_NAME_ATTRS.map((a) => named?.getAttribute(a)?.trim()).find(
+      Boolean,
+    );
     return v ? v.slice(0, 200) : null;
   } catch {
     return null;

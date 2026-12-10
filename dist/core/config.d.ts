@@ -45,7 +45,12 @@ export interface OodleRumConfig {
     sessionReplay?: boolean;
     sessionSampleRate?: number;
     replaySampleRate?: number;
-    privacyLevel?: 'mask-user-input' | 'mask' | 'allow';
+    /**
+     * What session replay masks. Default `'mask-user-input'`.
+     * `'mask-strict'` also masks page text, and what the Datadog `mask`
+     * level masks.
+     */
+    privacyLevel?: 'mask-user-input' | 'mask' | 'mask-strict' | 'allow';
     allowedTracingUrls?: (string | RegExp)[];
     forwardNetworkBodies?: NetworkBodiesConfig;
     forwardNetworkHeaders?: NetworkHeadersConfig;

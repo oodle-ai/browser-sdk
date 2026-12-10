@@ -93,6 +93,25 @@ describe('click actions', () => {
     expect(sent[0]).toMatchObject({ action_target: 'span[Pay]' });
   });
 
+  it("keep the text of an element marked 'allow'", async () => {
+    await load({ privacyLevel: 'mask-strict' });
+    document.body.innerHTML =
+      '<div>Jane Doe <button id="b" data-dd-privacy="allow">Save</button></div>';
+    clickOn('b');
+    await settle();
+    expect(sent[0]).toMatchObject({ action_target: 'button[Save]' });
+    expect(JSON.stringify(sent)).not.toContain('Jane');
+  });
+
+  it("take no name from a masked parent of an 'allow' element", async () => {
+    await load({ privacyLevel: 'mask-strict' });
+    document.body.innerHTML =
+      '<div aria-label="Jane Doe"><i id="i" data-dd-privacy="allow"></i></div>';
+    clickOn('i');
+    await settle();
+    expect(JSON.stringify(sent)).not.toContain('Jane');
+  });
+
   it("send no text with actionText 'mask'", async () => {
     await load({ actionText: 'mask' });
     document.body.innerHTML = '<span id="s">Delete table salaries</span>';

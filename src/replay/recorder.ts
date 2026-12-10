@@ -5,6 +5,7 @@ import {
   MASK_TEXT_SELECTOR,
   sanitizeReplayUrl,
 } from '../core/privacy';
+import { applyPrivacy, STRICT_RECORD_OPTIONS } from './apply-privacy';
 import {
   getSessionId,
   getTabId,
@@ -854,6 +855,10 @@ async function doStartRecording(): Promise<void> {
        */
       emit(event: eventWithTime) {
         try {
+          // A failure here drops the event, which is the safe side.
+          if (replayConfig!.privacyLevel === 'mask-strict') {
+            applyPrivacy(event, (id) => record.mirror.getNode(id));
+          }
           handleEvent(event);
         } catch {
           incrTelemetry('replay_emit_errors');
@@ -865,15 +870,19 @@ async function doStartRecording(): Promise<void> {
        * a handler is supplied.
        */
       errorHandler: () => true,
-      maskAllInputs:
-        replayConfig.maskAllInputs,
-      maskInputOptions:
-        replayConfig.maskInputOptions,
-      maskTextFn: replayConfig.maskTextContent
-        ? () => '•••'
-        : undefined,
-      blockSelector: BLOCK_SELECTOR,
-      maskTextSelector: MASK_TEXT_SELECTOR,
+      ...(replayConfig.privacyLevel === 'mask-strict'
+        ? STRICT_RECORD_OPTIONS
+        : {
+          maskAllInputs:
+            replayConfig!.maskAllInputs,
+          maskInputOptions:
+            replayConfig!.maskInputOptions,
+          maskTextFn: replayConfig!.maskTextContent
+            ? () => '•••'
+            : undefined,
+          blockSelector: BLOCK_SELECTOR,
+          maskTextSelector: MASK_TEXT_SELECTOR,
+          }),
       recordCrossOriginIframes: false,
     }) ?? null;
   if (stopFn && timeInitialSnapshot) {

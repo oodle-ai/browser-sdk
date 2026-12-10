@@ -90,7 +90,7 @@ OodleRum.trackEvent('checkout_completed', {
 | `sessionReplay` | `boolean` | `true` | Enable session replay recording |
 | `sessionSampleRate` | `number` | `100` | Percentage of sessions to track (0-100) |
 | `replaySampleRate` | `number` | `100` | Percentage of tracked sessions to record replay (0-100) |
-| `privacyLevel` | `string` | `'mask-user-input'` | `'mask-user-input'` and `'mask'` mask input values; `'mask'` also sends no element text with clicks; `'allow'` masks nothing |
+| `privacyLevel` | `string` | `'mask-user-input'` | `'mask-user-input'` and `'mask'` mask input values; `'mask'` also sends no element text with clicks; `'mask-strict'` also masks page text; `'allow'` masks nothing |
 | `tags` | `object` | `undefined` | Custom key-value tags attached to all events |
 | `viewUrlQueryParams` | `string[]` | `undefined` | Query parameter names to keep in `view_url` on every event (for example `['traceId']`). All other parameters are dropped. See [Privacy](#privacy) |
 | `urlPathPatterns` | `string[]` | `undefined` | Route templates such as `'/projects/:id/tables/:table'`. Matching path segments are replaced by the `:name` before they are sent. See [Masking URL paths](#masking-url-paths) |
@@ -339,7 +339,7 @@ Click events carry the clicked element's text, or its `aria-label` or
 `title`, as `action_text` and `action_target`. Set `actionText: 'mask'` to
 send only the tag, id and classes, for example `button#delete-btn`.
 
-This is the default under `privacyLevel: 'mask'`. Elements marked to be
+This is the default under `privacyLevel: 'mask'` and `'mask-strict'`. Elements marked to be
 masked or hidden in replay (`data-oodle-privacy`, `.oodle-privacy-*`,
 the Datadog markers, `.rr-mask`, `.rr-block`) never have their text sent,
 whatever the setting.
@@ -499,11 +499,23 @@ The `privacyLevel` setting controls masking in session replay:
 
 - `'mask-user-input'` (default) — masks input values
 - `'mask'` — masks input values, and sends no element text with clicks
+- `'mask-strict'` — masks page text, field values (hidden fields too),
+  `title`, `alt`, `placeholder`, link URLs, `data-*` attributes and
+  images, as the `mask` level of the Datadog browser SDK does
 - `'allow'` — masks nothing
 
-No level masks page text. To mask text, mark the element that holds it,
-or `<html>` to mask the whole page. Hidden fields are recorded as they
-are, so mark them `hidden` if their values are private.
+Only `'mask-strict'` masks all page text. At other levels, mark the
+element that holds the text. At those levels hidden fields are recorded
+as they are, so mark them `hidden` if their values are private.
+
+`'mask-strict'` does not mask `aria-label`, CSS (background images too)
+or the page URL. It needs version 0.10.0: an earlier version reads it as
+`'allow'`.
+
+Under `'mask-strict'`, `data-oodle-privacy` also accepts `allow` and
+`mask-user-input` (as do `data-dd-privacy` and the matching classes), to
+show a part of the page. Password, email, telephone and card fields stay
+masked.
 
 ### Excluding specific elements
 
@@ -525,7 +537,7 @@ each level, so you can use whichever fits your templates:
 
 The Datadog markers work in the same way: `data-dd-privacy="hidden"`,
 `data-dd-privacy="mask"`, `.dd-privacy-hidden` and `.dd-privacy-mask`.
-Other Datadog values, such as `allow`, have no effect.
+Other Datadog values have an effect only under `'mask-strict'`.
 
 Use `hidden` when the element itself is sensitive, and `mask` when only its
 contents are. `hidden` is also the way to keep a subtree that is very large

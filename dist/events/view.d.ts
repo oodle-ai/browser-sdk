@@ -31,6 +31,7 @@ export declare function viewKey(loc: Location): string;
 /** Sends the current view's state now, cancelling a pending update. */
 export declare function flushViewUpdate(): void;
 export declare function currentViewId(): string;
+export declare function currentViewUrl(): string;
 export declare function currentViewPath(): string;
 /**
  * Counts an event against the view it happened in, so the

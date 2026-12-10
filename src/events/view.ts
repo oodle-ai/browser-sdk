@@ -316,6 +316,10 @@ export function currentViewId(): string {
   return current?.id ?? '';
 }
 
+export function currentViewUrl(): string {
+  return current?.url ?? '';
+}
+
 export function currentViewPath(): string {
   return current?.urlPath ?? '';
 }

@@ -90,7 +90,7 @@ OodleRum.trackEvent('checkout_completed', {
 | `sessionReplay` | `boolean` | `true` | Enable session replay recording |
 | `sessionSampleRate` | `number` | `100` | Percentage of sessions to track (0-100) |
 | `replaySampleRate` | `number` | `100` | Percentage of tracked sessions to record replay (0-100) |
-| `privacyLevel` | `string` | `'mask-user-input'` | `'mask-user-input'` masks password/email inputs; `'mask'` masks all text and inputs; `'allow'` masks nothing |
+| `privacyLevel` | `string` | `'mask-user-input'` | `'mask-user-input'` and `'mask'` mask input values; `'mask'` also sends no element text with clicks; `'allow'` masks nothing |
 | `tags` | `object` | `undefined` | Custom key-value tags attached to all events |
 | `viewUrlQueryParams` | `string[]` | `undefined` | Query parameter names to keep in `view_url` on every event (for example `['traceId']`). All other parameters are dropped. See [Privacy](#privacy) |
 | `urlPathPatterns` | `string[]` | `undefined` | Route templates such as `'/projects/:id/tables/:table'`. Matching path segments are replaced by the `:name` before they are sent. See [Masking URL paths](#masking-url-paths) |
@@ -493,11 +493,15 @@ beforeSend: (event) => {
 
 ### Session replay
 
-The `privacyLevel` setting controls input masking in session replay:
+The `privacyLevel` setting controls masking in session replay:
 
-- `'mask-user-input'` (default) — masks password and email fields
-- `'mask'` — masks all text content and all input types
+- `'mask-user-input'` (default) — masks input values
+- `'mask'` — masks input values, and sends no element text with clicks
 - `'allow'` — masks nothing
+
+No level masks page text. To mask text, mark the element that holds it,
+or `<html>` to mask the whole page. Hidden fields are recorded as they
+are, so mark them `hidden` if their values are private.
 
 ### Excluding specific elements
 

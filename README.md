@@ -341,9 +341,11 @@ send only the tag, id and classes, for example `button#delete-btn`.
 
 This is the default under `privacyLevel: 'mask'`. Elements marked to be
 masked or hidden in replay (`data-oodle-privacy`, `.oodle-privacy-*`,
-`.rr-mask`, `.rr-block`) never have their text sent, whatever the setting.
+the Datadog markers, `.rr-mask`, `.rr-block`) never have their text sent,
+whatever the setting.
 
-To give an element a name of your choice, set `data-oodle-action-name` on
+To give an element a name of your choice, set `data-oodle-action-name`
+(or `data-dd-action-name`) on
 it or on an ancestor. The name is sent instead of the element's text, even
 when text is masked, because you wrote it to be sent:
 
@@ -520,6 +522,10 @@ each level, so you can use whichever fits your templates:
 <span data-oodle-privacy="mask">alice@example.com</span>
 <span class="oodle-privacy-mask">...</span>
 ```
+
+The Datadog markers work in the same way: `data-dd-privacy="hidden"`,
+`data-dd-privacy="mask"`, `.dd-privacy-hidden` and `.dd-privacy-mask`.
+Other Datadog values, such as `allow`, have no effect.
 
 Use `hidden` when the element itself is sensitive, and `mask` when only its
 contents are. `hidden` is also the way to keep a subtree that is very large

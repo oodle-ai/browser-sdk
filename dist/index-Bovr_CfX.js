@@ -296,7 +296,7 @@ function Lr(e, t) {
   let s = e.slice(0, o) + i;
   return i || (s = s.replace(/:\s*$/, "")), s + e.slice(o + t.length);
 }
-const si = '[data-oodle-privacy="hidden"],.oodle-privacy-hidden', ai = '[data-oodle-privacy="mask"],.oodle-privacy-mask', ci = si + "," + ai + ",.rr-block,.rr-mask";
+const si = '[data-oodle-privacy="hidden"],.oodle-privacy-hidden,[data-dd-privacy="hidden"],.dd-privacy-hidden', ai = '[data-oodle-privacy="mask"],.oodle-privacy-mask,[data-dd-privacy="mask"],.dd-privacy-mask', ci = si + "," + ai + ",.rr-block,.rr-mask";
 function nr(e) {
   if (A.actionText === "mask") return !0;
   try {
@@ -2501,11 +2501,15 @@ function as() {
   for (const e of Kr.splice(0)) e();
   ce.splice(0), un && un(), un = null, An = null;
 }
-const Oo = "data-oodle-action-name";
+const Oo = ["data-oodle-action-name", "data-dd-action-name"];
 function Au(e) {
-  var t;
   try {
-    const n = typeof e.closest == "function" ? e.closest(`[${Oo}]`) : null, r = (t = n == null ? void 0 : n.getAttribute(Oo)) == null ? void 0 : t.trim();
+    const t = Oo.map((o) => `[${o}]`).join(","), n = typeof e.closest == "function" ? e.closest(t) : null, r = Oo.map((o) => {
+      var i;
+      return (i = n == null ? void 0 : n.getAttribute(o)) == null ? void 0 : i.trim();
+    }).find(
+      Boolean
+    );
     return r ? r.slice(0, 200) : null;
   } catch {
     return null;
@@ -3121,7 +3125,7 @@ async function dt() {
 }
 async function kl() {
   if (!se) return;
-  const { record: e } = await import("./rrweb-9VGQ59Ea.js");
+  const { record: e } = await import("./rrweb-6dI-Yy7m.js");
   if (!se || fe || j) return;
   ue = e, Pe = !1, ie = 0, Re = Date.now(), Qr.reset(), Gt = 0, ps(
     x().replayDeferMutations !== !1,
@@ -4253,7 +4257,7 @@ const kf = {
       e.replaySampleRate ?? 100
     ), Ae = !0, mi(), Ql(), Eo(), xa(), Ya(), Cc(() => {
       Eo();
-    }), e.sessionReplay !== !1 && _i() && xl(), zl(), e.openTelemetry && import("./tracing-Q51ESiaU.js").then(
+    }), e.sessionReplay !== !1 && _i() && xl(), zl(), e.openTelemetry && import("./tracing-EeX_3i-6.js").then(
       (t) => t.initOtelTracing(e)
     ).catch((t) => {
       console.warn(

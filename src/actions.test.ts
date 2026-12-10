@@ -85,6 +85,14 @@ describe('click actions', () => {
     vi.doUnmock('./events/view');
   });
 
+  it('read the Datadog action name', async () => {
+    await load({ actionText: 'mask' });
+    document.body.innerHTML = '<span id="s" data-dd-action-name="Pay">x</span>';
+    clickOn('s');
+    await settle();
+    expect(sent[0]).toMatchObject({ action_target: 'span[Pay]' });
+  });
+
   it("send no text with actionText 'mask'", async () => {
     await load({ actionText: 'mask' });
     document.body.innerHTML = '<span id="s">Delete table salaries</span>';

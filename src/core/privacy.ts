@@ -616,10 +616,14 @@ export function sanitizeStack(
  * is not sent in an action instead. Kept here so the recorder
  * and click tracking cannot drift apart.
  */
+// The Datadog markers count too: a page that moves from Datadog, or
+// runs both SDKs, must not record what it already marked as private.
 export const BLOCK_SELECTOR =
-  '[data-oodle-privacy="hidden"],' + '.oodle-privacy-hidden';
+  '[data-oodle-privacy="hidden"],.oodle-privacy-hidden,' +
+  '[data-dd-privacy="hidden"],.dd-privacy-hidden';
 export const MASK_TEXT_SELECTOR =
-  '[data-oodle-privacy="mask"],' + '.oodle-privacy-mask';
+  '[data-oodle-privacy="mask"],.oodle-privacy-mask,' +
+  '[data-dd-privacy="mask"],.dd-privacy-mask';
 export const ACTION_MASK_SELECTOR =
   BLOCK_SELECTOR +
   ',' +

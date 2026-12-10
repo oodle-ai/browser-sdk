@@ -1,3 +1,4 @@
+import { markedLevel } from './privacy-level';
 import { sdkWarn } from './log';
 
 /**
@@ -45,6 +46,7 @@ interface PrivacyState {
   referrer: ReferrerMode;
   consoleLevels: readonly ConsoleLevel[];
   messages: MessageMode;
+  strict: boolean;
   actionText: ActionTextMode;
   userAgent: UserAgentMode;
   queryStrings: QueryStringMode;
@@ -64,6 +66,7 @@ function defaults(): PrivacyState {
     referrer: 'path',
     consoleLevels: ALL_CONSOLE_LEVELS,
     messages: 'full',
+    strict: false,
     actionText: 'full',
     userAgent: 'full',
     queryStrings: 'events',
@@ -217,12 +220,15 @@ export function configurePrivacy(
       'full',
       'none',
     ),
+    strict: opts.privacyLevel === 'mask-strict',
     // Text the replay masks must not reappear in click events.
     actionText: pickMode(
       'actionText',
       opts.actionText,
       ['full', 'mask'] as const,
-      opts.privacyLevel === 'mask' ? 'mask' : 'full',
+      opts.privacyLevel === 'mask' || opts.privacyLevel === 'mask-strict'
+        ? 'mask'
+        : 'full',
       'mask',
     ),
     userAgent: pickMode(
@@ -631,8 +637,10 @@ export const ACTION_MASK_SELECTOR =
   ',.rr-block,.rr-mask';
 
 export function isActionTextMasked(el: Element): boolean {
-  if (state.actionText === 'mask') return true;
   try {
+    // Under 'mask-strict' an element marked `allow` keeps its name.
+    if (state.strict && markedLevel(el) === 'allow') return false;
+    if (state.actionText === 'mask') return true;
     return (
       typeof el.closest === 'function' &&
       el.closest(ACTION_MASK_SELECTOR) !== null

@@ -320,7 +320,8 @@ function findActionName(target: HTMLElement): { el: HTMLElement; name: string } 
   for (const pass of [ownName, (el: HTMLElement) => firstLine(visibleText(el))]) {
     let el: HTMLElement | null = target;
     for (let i = 0; el && i <= MAX_NAME_PARENTS && el.tagName !== 'BODY' && el.tagName !== 'HTML'; i++) {
-      const name = pass(el);
+      // A parent of an element marked `allow` can be masked.
+      const name = isActionTextMasked(el) ? '' : pass(el);
       if (name) return { el, name };
       el = el.parentElement;
     }

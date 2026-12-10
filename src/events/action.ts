@@ -21,7 +21,11 @@ import { waitForIdle, watchActivity } from '../core/activity';
 import { onPageExit } from '../core/transport';
 import { generateId } from '../core/session';
 import { ACTION_MASK_SELECTOR, isActionTextMasked } from '../core/privacy';
-import { currentViewId, currentViewPath } from './view';
+import {
+  currentViewId,
+  currentViewPath,
+  currentViewUrl,
+} from './view';
 
 export const RAGE_CLICKS = 3;
 export const RAGE_WINDOW_MS = 1000;
@@ -32,6 +36,7 @@ interface ClickAction {
   id: string;
   startMs: number;
   viewId: string;
+  viewUrl: string;
   viewPath: string;
   target: string;
   selector: string;
@@ -132,6 +137,9 @@ function send(a: ClickAction, rage: boolean, count = 1, anyDead = false) {
     action_long_task_count: a.longTaskCount,
     action_click_count: count,
     view_id: a.viewId,
+    // A click is sent after the page it opens. Both URL fields must
+    // name the page of the click.
+    ...(a.viewUrl && { view_url: a.viewUrl }),
     view_url_path: a.viewPath,
     click_x: a.x,
     click_y: a.y,
@@ -460,6 +468,7 @@ export function onClick(e: MouseEvent) {
     id: generateId(),
     startMs: Date.now(),
     viewId: currentViewId(),
+    viewUrl: currentViewUrl(),
     viewPath: currentViewPath(),
     target: targetName,
     selector,

@@ -160,6 +160,12 @@ export interface OodleRumConfig {
     beforeSend?: (event: RumEvent) => RumEvent | null | false | void;
     openTelemetry?: boolean | OtelConfig;
     flushIntervalMs?: number;
+    /**
+     * Longest time, in milliseconds, that recorded replay data waits
+     * before it is sent. Default 30000, from 1000 to 120000. A segment
+     * is also sent when it is full, when the tab is hidden or closed,
+     * and soon after an error or a frustrated click.
+     */
     replayFlushIntervalMs?: number;
     /**
      * When true (default), session replay processes DOM changes

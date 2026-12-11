@@ -111,7 +111,7 @@ OodleRum.trackEvent('checkout_completed', {
 | `redactBodyKeys` | `(string \| RegExp)[]` | `undefined` | More JSON or form body keys whose values are replaced, on top of the built-in list |
 | `beforeSendNetwork` | `(capture) => capture \| null \| void` | `undefined` | Change or remove captured headers and bodies before they are sent |
 | `flushIntervalMs` | `number` | `5000` | How often queued events are sent, in milliseconds |
-| `replayFlushIntervalMs` | `number` | `5000` | How often recorded replay data is sent, in milliseconds |
+| `replayFlushIntervalMs` | `number` | `30000` | Longest time recorded replay data waits before it is sent, in milliseconds (1000 to 120000). See [When replay data is sent](#when-replay-data-is-sent) |
 | `replayDeferMutations` | `boolean` | `true` | Process recorded DOM changes when the browser is idle (at most 100 ms later), so recording does not add to interaction latency. `false` processes them immediately |
 | `replayIdlePauseMs` | `number` | `300000` | Replay recording pauses after this long without user activity (5 minutes), and resumes on the next interaction |
 | `replayIdleExpireMs` | `number` | `900000` | After this long without user activity (15 minutes) the replay ends; the next interaction starts a new one |
@@ -516,6 +516,30 @@ Under `'mask-strict'`, `data-oodle-privacy` also accepts `allow` and
 `mask-user-input` (as do `data-dd-privacy` and the matching classes), to
 show a part of the page. Password, email, telephone and card fields stay
 masked.
+
+### When replay data is sent
+
+The SDK sends a replay in segments. A segment is sent when the first
+of these occurs:
+
+- `replayFlushIntervalMs` (30 seconds by default) has passed since
+  the segment started.
+- The segment holds about 60 KB of recording, or 200 events.
+- The tab is hidden, closed or reloaded, or the user goes to another
+  page. The open segment is sent at once.
+- An error occurs, or the user makes a rage, dead or error click. The
+  open segment is sent one second later, so it includes what the page
+  showed after the problem. This occurs at most every 5 seconds.
+
+A longer interval sends fewer, larger segments. A replay can then
+take up to one interval to show in Oodle, and if the browser or the
+tab crashes, the recording since the last segment is lost. A shorter
+interval shows replays sooner and sends more requests. Values below
+1000 or above 120000 are changed to the nearest of the two, and a
+value that is not a number uses the default.
+
+Version 0.10.0 and earlier sent a segment every 5 seconds. To keep that
+behavior, set `replayFlushIntervalMs: 5000`.
 
 ### Excluding specific elements
 

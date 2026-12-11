@@ -60,6 +60,7 @@ import {
   userFields,
 } from '../core/privacy';
 import { tryConsume } from '../core/rate-limiter';
+import { signalReplayProblem } from '../core/replay-signal';
 import { incrTelemetry } from '../core/telemetry';
 import {
   getActiveTraceContext,
@@ -303,6 +304,9 @@ function emitEvent(
   const event = applyBeforeSend(built);
   if (!event) return;
   enqueue(EVENTS_BATCH_KEY, event);
+  if (eventType === 'error' || data.is_frustration === 1) {
+    signalReplayProblem();
+  }
 }
 
 function emitEventDeferred(

@@ -14,6 +14,8 @@ import {
   nextReplaySegmentIndex,
 } from '../core/session';
 import { estimateJsonBytes } from '../core/size';
+import { sdkWarn } from '../core/log';
+import { onReplayProblem } from '../core/replay-signal';
 import {
   incrTelemetry,
   recordSnapshotTelemetry,
@@ -34,8 +36,41 @@ import {
 
 const REPLAY_BATCH_KEY = 'replay';
 const MAX_BUFFER_SIZE = 200;
+/**
+ * A segment closes at this size whatever the interval. Keep it under
+ * the 64KB that a page gets for requests that outlive it (see
+ * KEEPALIVE_MAX_BYTES in the transport): the open segment is what
+ * the page sends when it closes, so a larger segment is lost on
+ * every tab close.
+ */
 const SEGMENT_BYTES_LIMIT = 60_000;
-const DEFAULT_REPLAY_FLUSH_MS = 5_000;
+
+/**
+ * How long a segment stays open when nothing else closes it. Each
+ * segment is one stored object and one upload, so a short interval
+ * multiplies the cost of a recording. A long one delays when the
+ * replay can be watched, and a page or browser crash loses up to one
+ * interval. A normal close, reload or tab switch sends the open
+ * segment at once, and a problem on the page sends it soon (see
+ * PROBLEM_FLUSH_DELAY_MS).
+ */
+export const DEFAULT_REPLAY_FLUSH_MS = 30_000;
+export const MIN_REPLAY_FLUSH_MS = 1_000;
+export const MAX_REPLAY_FLUSH_MS = 120_000;
+
+/**
+ * After an error or a frustrated click, the open segment is sent this
+ * much later. The wait lets the page show what followed the problem
+ * (an error message, a page that did not change), which is the part
+ * a reader wants to see.
+ */
+export const PROBLEM_FLUSH_DELAY_MS = 1_000;
+
+/**
+ * Shortest time between two early sends. A page that throws in a loop
+ * then sends no more often than every 5 seconds.
+ */
+export const PROBLEM_FLUSH_MIN_GAP_MS = 5_000;
 
 /**
  * Ceiling on unsent replay bytes, reached only while
@@ -626,13 +661,68 @@ function clearFlushTimer() {
  */
 function scheduleFlush() {
   if (replayFlushTimer) return;
-  const interval =
-    getConfig().replayFlushIntervalMs ??
-    DEFAULT_REPLAY_FLUSH_MS;
   replayFlushTimer = setTimeout(() => {
     replayFlushTimer = null;
     flushReplayBuffer();
-  }, interval);
+  }, replayFlushInterval());
+}
+
+let warnedFlushInterval = false;
+
+/**
+ * The configured interval, or the default when the value is not a
+ * number, and kept between the minimum and the maximum. A value of 0
+ * would send every event on its own, and a very long one would keep
+ * a crashed page's recording from the server.
+ */
+export function replayFlushInterval(): number {
+  const configured = getConfig().replayFlushIntervalMs;
+  if (configured === undefined) return DEFAULT_REPLAY_FLUSH_MS;
+  let interval = DEFAULT_REPLAY_FLUSH_MS;
+  if (
+    typeof configured === 'number' &&
+    Number.isFinite(configured) &&
+    configured > 0
+  ) {
+    interval = Math.min(
+      MAX_REPLAY_FLUSH_MS,
+      Math.max(MIN_REPLAY_FLUSH_MS, configured),
+    );
+  }
+  if (interval !== configured && !warnedFlushInterval) {
+    warnedFlushInterval = true;
+    sdkWarn(
+      `replayFlushIntervalMs ${String(configured)} is not between ` +
+        `${MIN_REPLAY_FLUSH_MS} and ${MAX_REPLAY_FLUSH_MS}; ` +
+        `using ${interval}`,
+    );
+  }
+  return interval;
+}
+
+let lastProblemFlushMs = 0;
+
+/**
+ * Sends the open segment soon after a problem on the page, at most
+ * once per PROBLEM_FLUSH_MIN_GAP_MS. Without it, a page that crashes
+ * after an error loses up to one full interval of recording, and
+ * that recording is the reason to look at the replay.
+ */
+function flushSoonAfterProblem() {
+  if (!stopFn || recordingDisabled) return;
+  const now = Date.now();
+  if (
+    lastProblemFlushMs !== 0 &&
+    now - lastProblemFlushMs < PROBLEM_FLUSH_MIN_GAP_MS
+  ) {
+    return;
+  }
+  lastProblemFlushMs = now;
+  clearFlushTimer();
+  replayFlushTimer = setTimeout(() => {
+    replayFlushTimer = null;
+    flushReplayBuffer();
+  }, PROBLEM_FLUSH_DELAY_MS);
 }
 
 function addToBuffer(event: eventWithTime) {
@@ -1114,6 +1204,7 @@ export async function initReplay() {
     if (stopFn) requestRebase();
   });
   setExitFlushHook(drainForExit);
+  onReplayProblem(flushSoonAfterProblem);
 
   await startRecording();
   setupInteractionListeners();
@@ -1132,6 +1223,8 @@ export function stopReplay() {
   stopRecording();
   teardownInteractionListeners();
   setExitFlushHook(null);
+  onReplayProblem(null);
+  lastProblemFlushMs = 0;
   if (overloadTimer) {
     clearTimeout(overloadTimer);
     overloadTimer = null;

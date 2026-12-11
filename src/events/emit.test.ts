@@ -166,3 +166,85 @@ describe('resource types', () => {
     expect(faro.resourceType('other', 'https://a/api')).toBe('other');
   });
 });
+
+describe('replay problem signal', () => {
+  let signals = 0;
+
+  beforeEach(async () => {
+    signals = 0;
+    // faro was loaded after the module reset, so this is the same
+    // signal module it raises.
+    const signal = await import('../core/replay-signal');
+    signal.onReplayProblem(() => {
+      signals++;
+    });
+  });
+
+  afterEach(async () => {
+    (await import('../core/replay-signal')).onReplayProblem(null);
+    document.body.innerHTML = '';
+    delete config.beforeSend;
+  });
+
+  it('is raised by an unhandled error', () => {
+    window.dispatchEvent(
+      new ErrorEvent('error', {
+        message: 'boom',
+        error: new Error('boom'),
+      }),
+    );
+    expect(queue.some((e) => e.event_type === 'error')).toBe(true);
+    expect(signals).toBe(1);
+  });
+
+  it('is raised by a rage click', async () => {
+    document.body.innerHTML = '<button id="b">Save</button>';
+    const button = document.getElementById('b')!;
+    for (let i = 0; i < 3; i++) {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    await vi.advanceTimersByTimeAsync(11_000);
+    const action = queue.find((e) => e.event_type === 'action');
+    expect(action).toMatchObject({
+      action_type: 'rage_click',
+      is_frustration: 1,
+    });
+    expect(signals).toBe(1);
+  });
+
+  it('is not raised by events that show no problem', () => {
+    faro.trackCustomEvent('a');
+    expect(queue.some((e) => e.event_type === 'custom')).toBe(true);
+    expect(signals).toBe(0);
+  });
+
+  it('is not raised for an error that beforeSend drops', () => {
+    config.beforeSend = (e: Ev) => (e.event_type === 'error' ? null : e);
+    window.dispatchEvent(
+      new ErrorEvent('error', {
+        message: 'boom',
+        error: new Error('boom'),
+      }),
+    );
+    expect(queue.some((e) => e.event_type === 'error')).toBe(false);
+    expect(signals).toBe(0);
+  });
+
+  it('does not cost the error when the listener throws', () => {
+    return import('../core/replay-signal').then((signal) => {
+      signal.onReplayProblem(() => {
+        throw new Error('listener');
+      });
+      expect(() =>
+        window.dispatchEvent(
+          new ErrorEvent('error', {
+            message: 'boom',
+            error: new Error('boom'),
+          }),
+        ),
+      ).not.toThrow();
+      expect(queue.some((e) => e.event_type === 'error')).toBe(true);
+    });
+  });
+});

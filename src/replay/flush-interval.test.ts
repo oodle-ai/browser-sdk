@@ -20,6 +20,7 @@ const INCREMENTAL_SNAPSHOT = 3;
 const META = 4;
 
 let emit: (e: eventWithTime) => void = () => {};
+let snapshotsTaken = 0;
 
 vi.mock('rrweb', () => ({
   get record() {
@@ -27,7 +28,10 @@ vi.mock('rrweb', () => ({
       emit = opts.emit;
       return () => {};
     };
-    fn.takeFullSnapshot = () => emit(fullSnapshot(Date.now()));
+    fn.takeFullSnapshot = () => {
+      snapshotsTaken++;
+      emit(fullSnapshot(Date.now()));
+    };
     fn.mirror = { getNode: () => null, getId: () => -1 };
     return fn;
   },
@@ -48,9 +52,10 @@ vi.mock('../core/transport', () => ({
 }));
 
 let segmentSeq = 0;
+let sessionId = 'session-1';
 vi.mock('../core/session', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../core/session')>()),
-  getSessionId: () => 'session-1',
+  getSessionId: () => sessionId,
   nextReplaySegmentIndex: () => segmentSeq++,
   isReplaySampled: () => true,
 }));
@@ -122,6 +127,8 @@ beforeEach(() => {
   enqueued.length = 0;
   warnings.length = 0;
   segmentSeq = 0;
+  sessionId = 'session-1';
+  snapshotsTaken = 0;
   exitFlushHook = null;
   (globalThis as any).requestIdleCallback = undefined;
 });
@@ -348,3 +355,34 @@ function countUnsent(): number {
   enqueued.splice(before);
   return unsent;
 }
+
+describe('a session change under an open segment', () => {
+  it('sends the old segment and starts the new session on a snapshot', async () => {
+    await start();
+    emit(incremental(1_000));
+    drainBatch();
+    // The 4 hour cap gives a new session id while the segment is open.
+    sessionId = 'session-2';
+    emit(incremental(2_000));
+    drainBatch();
+    vi.advanceTimersByTime(30_100);
+
+    const old = enqueued.filter((e) => e.payload.session_id === 'session-1');
+    const next = enqueued.filter((e) => e.payload.session_id === 'session-2');
+    expect(old).toHaveLength(1);
+    expect(old[0].payload.events.map((e: any) => e.timestamp)).toEqual([1_000]);
+    // The new session opens on a full snapshot, not on a bare change.
+    expect(snapshotsTaken).toBe(1);
+    expect(next.flatMap((e) => e.payload.events).some((e: any) => e.type === FULL_SNAPSHOT)).toBe(true);
+  });
+
+  it('sends the old segment at once, not after the interval', async () => {
+    await start();
+    emit(incremental(1_000));
+    drainBatch();
+    sessionId = 'session-2';
+    emit(incremental(2_000));
+    drainBatch();
+    expect(enqueued.filter((e) => e.payload.session_id === 'session-1')).toHaveLength(1);
+  });
+});

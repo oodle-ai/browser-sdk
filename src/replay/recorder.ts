@@ -731,6 +731,15 @@ function addToBuffer(event: eventWithTime) {
   // first event after renewal opens a new segment, and the
   // rotation check below asks rrweb for a snapshot.
   if (!bufferSessionId && !getSessionId()) return;
+  // A segment belongs to the session it started in. When the session
+  // changes while a segment is open (the 4 hour cap), send that segment
+  // first, so the events of the new session go in a segment of their
+  // own. Without this, a long interval files up to one interval of the
+  // new session under the old one.
+  const current = getSessionId();
+  if (bufferSessionId && current && current !== bufferSessionId) {
+    flushReplayBuffer();
+  }
   if (openBuffer() && event.type !== FULL_SNAPSHOT) {
     // The session rotated (30 min idle or the 4 hour
     // cap) while the recorder kept running. rrweb knows

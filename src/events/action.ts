@@ -15,6 +15,9 @@
  * - dead: a click on an element that is not a form field, after
  *   which the page did nothing.
  * - error: a JS error happened during the action.
+ *
+ * Drags: a press that moved and got no click from the browser is a
+ * `drag` action (see onPointerUp).
  */
 
 import { waitForIdle, watchActivity } from '../core/activity';
@@ -412,7 +415,8 @@ function endPointerWatch() {
   pointerWatchTimer = null;
 }
 
-export function onPointerDown() {
+export function onPointerDown(e?: PointerEvent) {
+  startPress(e);
   endPointerWatch();
   pointerActivity = false;
   stopPointerWatch = watchActivity(() => {
@@ -420,6 +424,128 @@ export function onPointerDown() {
   });
   // A press held longer than this is not one click.
   pointerWatchTimer = setTimeout(endPointerWatch, 1000);
+}
+
+/** The name, selector and text of the element an action is on. */
+function describeTarget(target: HTMLElement): {
+  selector: string;
+  text: string;
+  targetName: string;
+} {
+  const selector = getSelector(target);
+  const chosenName = getChosenActionName(target);
+  // An action in a masked part, or with action text masked, reads no text
+  // from the page at all: not from the element and not from its parents.
+  const masked = chosenName === null && isActionTextMasked(target);
+  const found = chosenName === null && !masked ? findActionName(target) : null;
+  const named = found?.el ?? target;
+  const tagName = named.tagName.toLowerCase();
+  const text = chosenName ?? (found ? visibleText(named).slice(0, 200) : '');
+  const targetName =
+    chosenName !== null
+      ? `${tagName}[${chosenName}]`
+      : found
+        ? `${tagName}[${found.name}]`
+        : getIdOrClassName(target, tagName);
+  return { selector, text, targetName };
+}
+
+/**
+ * How far, in CSS pixels, the pointer must move between press and
+ * release for a press with no click to be a drag. A hand that only
+ * shakes is not a drag.
+ */
+export const DRAG_MIN_DISTANCE_PX = 10;
+
+/** The last primary press, until the next one or a cancel. */
+interface Press {
+  target: HTMLElement;
+  pointerId: number | undefined;
+  x: number;
+  y: number;
+  viewId: string;
+  viewUrl: string;
+  viewPath: string;
+  /** The browser sent a click for this press. */
+  clicked: boolean;
+}
+
+let press: Press | null = null;
+
+function startPress(e: PointerEvent | undefined) {
+  press = null;
+  const target = e?.target as HTMLElement | null | undefined;
+  if (!e || !target || typeof target.tagName !== 'string') return;
+  // A second finger, and the right or middle button, do not move what
+  // the user works on.
+  if (e.isPrimary === false || (e.button ?? 0) !== 0) return;
+  press = {
+    target,
+    pointerId: e.pointerId,
+    x: e.clientX,
+    y: e.clientY,
+    // The page of the press, which a route change on release must not move.
+    viewId: currentViewId(),
+    viewUrl: currentViewUrl(),
+    viewPath: currentViewPath(),
+    clicked: false,
+  };
+}
+
+/**
+ * Sends a press that moved and got no click as a `drag` action: panning
+ * a map, moving a slider or a card. The browser sends no click for these,
+ * so they were not actions at all, and a session spent working a map had
+ * far fewer actions than the same session in Datadog, which makes an
+ * action of every press and release. A drag has its own type, so the
+ * clicks stay what the browser calls clicks, and it is never dead or a
+ * rage click.
+ */
+export function onPointerUp(e: PointerEvent) {
+  const p = press;
+  if (!p || e.pointerId !== p.pointerId) return;
+  if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_MIN_DISTANCE_PX) return;
+  const at = Date.now();
+  // The browser sends the click of a press in the same task as the
+  // release, so it has come by the time this runs.
+  setTimeout(() => {
+    if (!p.clicked) sendDrag(p, at);
+  }, 0);
+}
+
+/** The browser took the press over, to scroll or zoom: no action. */
+export function onPointerCancel() {
+  press = null;
+}
+
+function sendDrag(p: Press, at: number) {
+  if (!emit) return;
+  const { selector, text, targetName } = describeTarget(p.target);
+  emit({
+    event_type: 'action',
+    // Dated at the release, as a click is.
+    timestamp: new Date(at).toISOString(),
+    action_id: generateId(),
+    action_type: 'drag',
+    action_target: targetName,
+    action_selector: selector,
+    action_text: text,
+    action_name: targetName,
+    action_frustration_types: '',
+    is_frustration: 0,
+    action_loading_time_ms: 0,
+    action_error_count: 0,
+    action_resource_count: 0,
+    action_long_task_count: 0,
+    action_click_count: 0,
+    view_id: p.viewId,
+    ...(p.viewUrl && { view_url: p.viewUrl }),
+    view_url_path: p.viewPath,
+    click_x: p.x,
+    click_y: p.y,
+    viewport_width: window.innerWidth,
+    viewport_height: window.innerHeight,
+  });
 }
 
 // The control of the label just clicked. The browser sends that control
@@ -446,24 +572,11 @@ export function onClick(e: MouseEvent) {
       }, 0);
     }
   }
+  if (press) press.clicked = true;
   const sawPointerActivity = pointerActivity;
   pointerActivity = false;
   endPointerWatch();
-  const selector = getSelector(target);
-  const chosenName = getChosenActionName(target);
-  // A click in a masked part, or with action text masked, reads no text
-  // from the page at all: not from the element and not from its parents.
-  const masked = chosenName === null && isActionTextMasked(target);
-  const found = chosenName === null && !masked ? findActionName(target) : null;
-  const named = found?.el ?? target;
-  const tagName = named.tagName.toLowerCase();
-  const text = chosenName ?? (found ? visibleText(named).slice(0, 200) : '');
-  const targetName =
-    chosenName !== null
-      ? `${tagName}[${chosenName}]`
-      : found
-        ? `${tagName}[${found.name}]`
-        : getIdOrClassName(target, tagName);
+  const { selector, text, targetName } = describeTarget(target);
 
   const a: ClickAction = {
     id: generateId(),
@@ -524,6 +637,8 @@ export function initActions(emitAction: EmitAction) {
   const removeExit = onPageExit(sendPendingOnExit);
   document.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
   document.addEventListener('click', handler, { capture: true, passive: true });
+  document.addEventListener('pointerup', onPointerUp, { capture: true, passive: true });
+  document.addEventListener('pointercancel', onPointerCancel, { capture: true, passive: true });
   document.addEventListener('input', input, { capture: true, passive: true });
   document.addEventListener('scroll', input, { capture: true, passive: true });
   teardown = () => {
@@ -535,6 +650,13 @@ export function initActions(emitAction: EmitAction) {
     document.removeEventListener('click', handler, {
       capture: true,
     } as EventListenerOptions);
+    document.removeEventListener('pointerup', onPointerUp, {
+      capture: true,
+    } as EventListenerOptions);
+    document.removeEventListener('pointercancel', onPointerCancel, {
+      capture: true,
+    } as EventListenerOptions);
+    press = null;
     document.removeEventListener('input', input, { capture: true } as EventListenerOptions);
     document.removeEventListener('scroll', input, { capture: true } as EventListenerOptions);
   };

@@ -395,3 +395,100 @@ describe('click actions', () => {
     expect(action.currentActionId()).toBe('');
   });
 });
+
+/** A press at (x1, y1) and a release at (x2, y2), with no click. */
+function pressAndRelease(el: Element, x1: number, y1: number, x2: number, y2: number) {
+  el.dispatchEvent(
+    new MouseEvent('pointerdown', { bubbles: true, clientX: x1, clientY: y1, button: 0 }),
+  );
+  el.dispatchEvent(
+    new MouseEvent('pointerup', { bubbles: true, clientX: x2, clientY: y2, button: 0 }),
+  );
+}
+
+describe('drag actions', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sent = [];
+  });
+
+  afterEach(() => {
+    action.destroyActions();
+    document.body.innerHTML = '';
+    vi.useRealTimers();
+  });
+
+  it('send a press that moved and got no click as a drag', async () => {
+    await load();
+    document.body.innerHTML =
+      '<div role="region" aria-label="Map"><div id="tiles"></div></div>';
+    pressAndRelease(document.getElementById('tiles')!, 100, 100, 300, 250);
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      event_type: 'action',
+      action_type: 'drag',
+      action_target: 'div[Map]',
+      is_frustration: 0,
+      click_x: 100,
+      click_y: 100,
+    });
+  });
+
+  it('send only the click when the browser sends one for the press', async () => {
+    await load();
+    document.body.innerHTML = '<button id="b">Save</button>';
+    const b = document.getElementById('b')!;
+    pressAndRelease(b, 10, 10, 40, 10);
+    b.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].action_type).not.toBe('drag');
+  });
+
+  it('send nothing for a press that did not move and got no click', async () => {
+    await load();
+    document.body.innerHTML = '<div id="d">Board</div>';
+    pressAndRelease(document.getElementById('d')!, 50, 50, 53, 52);
+    await settle();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('send nothing when the browser takes the press over', async () => {
+    await load();
+    document.body.innerHTML = '<div id="d">List</div>';
+    const d = document.getElementById('d')!;
+    d.dispatchEvent(
+      new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0, button: 0 }),
+    );
+    d.dispatchEvent(new Event('pointercancel', { bubbles: true }));
+    d.dispatchEvent(
+      new MouseEvent('pointerup', { bubbles: true, clientX: 0, clientY: 200, button: 0 }),
+    );
+    await settle();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('send nothing for a drag with the right button', async () => {
+    await load();
+    document.body.innerHTML = '<div id="d">Map</div>';
+    const d = document.getElementById('d')!;
+    d.dispatchEvent(
+      new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0, button: 2 }),
+    );
+    d.dispatchEvent(
+      new MouseEvent('pointerup', { bubbles: true, clientX: 200, clientY: 0, button: 2 }),
+    );
+    await settle();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('send a drag with no text when action text is masked', async () => {
+    await load({ actionText: 'mask' });
+    document.body.innerHTML = '<div id="d">Route 7 driver</div>';
+    pressAndRelease(document.getElementById('d')!, 0, 0, 0, 120);
+    await settle();
+    expect(sent[0]).toMatchObject({ action_type: 'drag', action_text: '' });
+    expect(JSON.stringify(sent[0])).not.toContain('driver');
+  });
+});

@@ -1,7 +1,8 @@
 # @oodle-ai/rum
 
-Real User Monitoring SDK for [Oodle](https://oodle.ai). Captures browser
-performance data, user sessions, errors, and session replay.
+Real user monitoring for the browser, with session replay. This is the browser SDK for [Oodle](https://oodle.ai). Oodle is observability built for agents.
+
+The SDK records Web Vitals, page views, JavaScript errors, network requests, user actions and session replay from real users' browsers. With browser tracing on, Oodle links each fetch and XHR call to its backend trace. Setup and every option are in [Oodle's RUM docs](https://docs.oodle.ai/integrations/rum/).
 
 ## Install
 

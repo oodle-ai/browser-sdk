@@ -1,7 +1,19 @@
 {
   "name": "@oodle-ai/rum",
   "version": "0.10.0",
-  "description": "Oodle Real User Monitoring SDK",
+  "description": "Real user monitoring for the browser, with session replay.",
+  "keywords": [
+    "real-user-monitoring",
+    "rum",
+    "session-replay",
+    "web-vitals",
+    "browser",
+    "frontend-monitoring",
+    "observability",
+    "opentelemetry",
+    "oodle"
+  ],
+  "homepage": "https://docs.oodle.ai/integrations/rum/",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

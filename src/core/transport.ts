@@ -315,6 +315,9 @@ function buildEnvelope(
     JSON.stringify({
       session_id: sessionId,
       sdk_version: SDK_VERSION,
+      ...(getConfig().consoleToLogs === true && {
+        console_to_logs: true,
+      }),
     }),
   );
   for (const section of sections) {

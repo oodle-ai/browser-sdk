@@ -7,7 +7,7 @@
  * getConfig() so that the helpers below are safe to call before
  * init() and from tests that never configure the SDK.
  */
-export type ConsoleLevel = 'error' | 'warn';
+export type ConsoleLevel = 'error' | 'warn' | 'info' | 'log' | 'debug';
 export type ReferrerMode = 'path' | 'origin' | 'none';
 export type MessageMode = 'full' | 'scrub' | 'none';
 export type ActionTextMode = 'full' | 'mask';

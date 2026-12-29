@@ -1,6 +1,6 @@
 {
   "name": "@oodle-ai/rum",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Real user monitoring for the browser, with session replay.",
   "keywords": [
     "real-user-monitoring",

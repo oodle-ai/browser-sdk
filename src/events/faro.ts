@@ -51,6 +51,7 @@ import {
 import { ORIGINAL, sdkWarn } from '../core/log';
 import {
   consoleLevels,
+  type ConsoleLevel,
   maskPath,
   sanitizeMessage,
   sanitizeReferrer,
@@ -99,6 +100,7 @@ const RATE_LIMITED_TYPES = [
 
 function isRateLimited(
   eventType: string,
+  data: Record<string, unknown>,
 ): boolean {
   if (
     !RATE_LIMITED_TYPES.includes(eventType)
@@ -109,7 +111,15 @@ function isRateLimited(
     incrTelemetry('events_rate_limited');
     return true;
   }
-  if (!tryConsume(eventType)) {
+  // An app can log without limit at these levels. A bucket of
+  // their own keeps them from pushing out errors and warnings.
+  const bucket =
+    eventType === 'console' &&
+    data.console_level !== 'error' &&
+    data.console_level !== 'warn'
+      ? 'console_verbose'
+      : eventType;
+  if (!tryConsume(bucket)) {
     incrTelemetry('events_rate_limited');
     return true;
   }
@@ -289,7 +299,7 @@ function emitEvent(
   const data = buildData();
   const eventType =
     data.event_type as string;
-  if (isRateLimited(eventType)) return;
+  if (isRateLimited(eventType, data)) return;
   if (eventType === 'resource') applyNetworkHook(data);
   // Counted before the context is built, as before
   // beforeSend existed, so the session counts on an event
@@ -590,43 +600,58 @@ function consoleMessage(args: unknown[]): string {
     : out;
 }
 
+// Set while a console line is recorded. A beforeSend hook that
+// logs would otherwise record its own line, and so on.
+let recordingConsole = false;
+
+export function recordConsole(
+  level: ConsoleLevel,
+  args: unknown[],
+) {
+  if (recordingConsole) return;
+  recordingConsole = true;
+  try {
+    const msg = sanitizeMessage(consoleMessage(args));
+    // An Error passed to console.error is the same error
+    // as the thrown one: keep its type and stack, so both
+    // land in one issue.
+    const err =
+      level === 'error' ? args.find(isErrorLike) : undefined;
+    if (err && typeof err === 'object') consoleLoggedErrors.add(err);
+    emitEvent(() => {
+      const d: Record<string, unknown> = {
+        event_type: 'console',
+        console_level: level,
+        console_message: msg,
+      };
+      if (err) {
+        d.error_type = err.name;
+        d.error_message = sanitizeMessage(err.message);
+        d.error_stack = sanitizeStack(
+          (err as any).stack ?? '',
+          err.message,
+        );
+        d.error_source = 'console';
+        d.error_handling = 'handled';
+      }
+      return d;
+    });
+  } catch {
+    // Recording failed; the app's call must not fail with it.
+  } finally {
+    recordingConsole = false;
+  }
+}
+
 function initConsoleTracking() {
   // A level that is not recorded is not wrapped either, so
   // its calls cost the app nothing.
   for (const level of consoleLevels()) {
     const original = console[level];
     const wrapper = (...args: unknown[]) => {
-      // The app's own console call must happen whatever
-      // recording it does.
-      try {
-        const msg = sanitizeMessage(consoleMessage(args));
-        // An Error passed to console.error is the same error
-        // as the thrown one: keep its type and stack, so both
-        // land in one issue.
-        const err =
-          level === 'error' ? args.find(isErrorLike) : undefined;
-        if (err && typeof err === 'object') consoleLoggedErrors.add(err);
-        emitEvent(() => {
-          const d: Record<string, unknown> = {
-            event_type: 'console',
-            console_level: level,
-            console_message: msg,
-          };
-          if (err) {
-            d.error_type = err.name;
-            d.error_message = sanitizeMessage(err.message);
-            d.error_stack = sanitizeStack(
-              (err as any).stack ?? '',
-              err.message,
-            );
-            d.error_source = 'console';
-            d.error_handling = 'handled';
-          }
-          return d;
-        });
-      } catch {
-        // Recording failed; the call itself still goes through.
-      }
+      recordConsole(level, args);
+      // The app's own console call happens whatever the
+      // recording did.
       original.apply(console, args);
     };
     // Lets SDK warnings reach the console without being

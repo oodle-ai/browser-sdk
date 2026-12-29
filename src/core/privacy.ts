@@ -11,7 +11,12 @@ import { sdkWarn } from './log';
  * init() and from tests that never configure the SDK.
  */
 
-export type ConsoleLevel = 'error' | 'warn';
+export type ConsoleLevel =
+  | 'error'
+  | 'warn'
+  | 'info'
+  | 'log'
+  | 'debug';
 export type ReferrerMode = 'path' | 'origin' | 'none';
 export type MessageMode = 'full' | 'scrub' | 'none';
 export type ActionTextMode = 'full' | 'mask';
@@ -54,9 +59,18 @@ interface PrivacyState {
   keepParams: readonly string[];
 }
 
-const ALL_CONSOLE_LEVELS: readonly ConsoleLevel[] = [
+// The default stays at errors and warnings: the other levels
+// add volume and data that an app must ask for.
+const DEFAULT_CONSOLE_LEVELS: readonly ConsoleLevel[] = [
   'error',
   'warn',
+];
+
+const ALL_CONSOLE_LEVELS: readonly ConsoleLevel[] = [
+  ...DEFAULT_CONSOLE_LEVELS,
+  'info',
+  'log',
+  'debug',
 ];
 
 function defaults(): PrivacyState {
@@ -64,7 +78,7 @@ function defaults(): PrivacyState {
     patterns: [],
     maskFn: null,
     referrer: 'path',
-    consoleLevels: ALL_CONSOLE_LEVELS,
+    consoleLevels: DEFAULT_CONSOLE_LEVELS,
     messages: 'full',
     strict: false,
     actionText: 'full',
@@ -167,7 +181,7 @@ function compilePatterns(
 function compileConsoleLevels(
   value: unknown,
 ): readonly ConsoleLevel[] {
-  if (value === undefined) return ALL_CONSOLE_LEVELS;
+  if (value === undefined) return DEFAULT_CONSOLE_LEVELS;
   if (!Array.isArray(value)) {
     warn(
       "consoleLevels must be an array such as ['error']." +
@@ -184,7 +198,8 @@ function compileConsoleLevels(
     )
   ) {
     warn(
-      "consoleLevels accepts only 'error' and 'warn'." +
+      "consoleLevels accepts only 'error', 'warn', 'info'," +
+        " 'log' and 'debug'." +
         ' Other values are ignored.',
     );
   }

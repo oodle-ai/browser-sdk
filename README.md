@@ -97,7 +97,8 @@ OodleRum.trackEvent('checkout_completed', {
 | `urlPathPatterns` | `string[]` | `undefined` | Route templates such as `'/projects/:id/tables/:table'`. Matching path segments are replaced by the `:name` before they are sent. See [Masking URL paths](#masking-url-paths) |
 | `maskUrlPath` | `(path) => string` | `undefined` | Rewrites URL paths before they are sent, after `urlPathPatterns` |
 | `referrerUrl` | `'path' \| 'origin' \| 'none'` | `'path'` | What `referrer_url` holds |
-| `consoleLevels` | `('error' \| 'warn')[]` | `['error', 'warn']` | Console levels recorded. `[]` records none |
+| `consoleLevels` | `('error' \| 'warn' \| 'info' \| 'log' \| 'debug')[]` | `['error', 'warn']` | Console levels recorded. `[]` records none. See [Console logs](#console-logs) |
+| `consoleToLogs` | `boolean` | `false` | Also store console lines in Oodle Logs |
 | `errorMessages` | `'full' \| 'scrub' \| 'none'` | `'full'` | What error and console messages hold. See [Error and console messages](#error-and-console-messages) |
 | `actionText` | `'full' \| 'mask'` | `'mask'` with `privacyLevel: 'mask'`, else `'full'` | `'mask'` sends no element text with click events |
 | `userAgent` | `'full' \| 'none'` | `'full'` | `'none'` sends `user_agent` empty. `browser_name`, `os_name` and `device_type` are still sent |
@@ -117,6 +118,70 @@ OodleRum.trackEvent('checkout_completed', {
 | `replayIdlePauseMs` | `number` | `300000` | Replay recording pauses after this long without user activity (5 minutes), and resumes on the next interaction |
 | `replayIdleExpireMs` | `number` | `900000` | After this long without user activity (15 minutes) the replay ends; the next interaction starts a new one |
 | `shouldSendData` | `() => boolean` | `undefined` | Called before each send. While it returns `false`, batches are held (up to 1000, for up to 5 minutes) and retried every 5 seconds. Not checked for the last send when the page is hidden or closed |
+
+## Console logs
+
+By default only `console.error` and `console.warn` are recorded. List the
+other levels to record them too, and set `consoleToLogs` to search and alert
+on the lines in Oodle Logs:
+
+```javascript
+OodleRum.init({
+  /* ... */
+  consoleLevels: ['error', 'warn', 'info', 'log', 'debug'],
+  consoleToLogs: true,
+});
+```
+
+- Each line is a RUM event. With `consoleToLogs` it also counts as a log line.
+- Sessions left out by `sessionSampleRate` send no lines.
+- A recorded level shows the SDK as the source of the line in DevTools.
+- `info`, `log` and `debug` share a rate limit that is separate from the one
+  for `error` and `warn`.
+
+`OodleRum.log(level, ...args)` records a line without printing it. It takes
+the arguments of a console call, and records any level:
+
+```javascript
+OodleRum.log('info', 'order placed', { orderId: 'o-1' });
+```
+
+### With the Datadog logs SDK
+
+`console` calls reach both SDKs. Calls on `datadogLogs.logger` do not go
+through `console`, so pass them on from Datadog's `beforeSend`:
+
+```javascript
+const LEVELS = {
+  ok: 'debug', debug: 'debug', info: 'info', notice: 'info', warn: 'warn',
+  error: 'error', critical: 'error', alert: 'error', emerg: 'error',
+};
+
+datadogLogs.init({
+  /* ... */
+  beforeSend: (log) => {
+    // Keep your own scrubbing above this line.
+    if (log.origin === 'logger') {
+      const {
+        message, status, origin, date, ddtags, service, version, view,
+        session, session_id, application_id, usr, account, tab, _dd,
+        error, ...context
+      } = log;
+      const args = [message];
+      // Datadog sets some fields to undefined: leave out an empty rest.
+      if (JSON.stringify(context) !== '{}') args.push(context);
+      if (error) {
+        args.push({ name: error.kind, message: error.message, stack: error.stack });
+      }
+      OodleRum.log(LEVELS[status] ?? 'info', ...args);
+    }
+    return true;
+  },
+});
+```
+
+A line that Datadog drops before `beforeSend` (below the logger's `level`, no
+`http` handler, or a session Datadog did not sample) does not reach Oodle.
 
 ## Browser tracing
 
@@ -146,7 +211,7 @@ them while tracing is on.
 - **JavaScript errors** and unhandled rejections
 - **Network requests** — fetch and XHR with timing, and resource timing phases
 - **User actions** — clicks, with rage, dead and error clicks
-- **Console errors and warnings**
+- **Console errors and warnings**, and other [console levels](#console-logs) when you list them
 - **Session Replay** — pixel-perfect DOM recordings
 
 ### Sessions
@@ -243,7 +308,7 @@ below send less; each one is off by default unless noted.
 | URL paths (`view_url`, `view_url_path`, `referrer_url`, `resource_url`, replay page URL, span `url.full`) | As in the address bar | `urlPathPatterns`, `maskUrlPath` |
 | URL query strings | Dropped, except on the replay page URL and span `url.full` | `stripQueryStrings`, `viewUrlQueryParams` |
 | Referrer | Origin and path | `referrerUrl` |
-| Console output | `console.error` and `console.warn` | `consoleLevels` |
+| Console output | `console.error` and `console.warn`, as RUM events only | `consoleLevels`, `consoleToLogs` |
 | Error and console messages | As written | `errorMessages` |
 | Clicked element text, `aria-label`, `title` | Sent, except under `privacyLevel: 'mask'` or inside masked elements | `actionText` |
 | User agent string | Sent | `userAgent` |

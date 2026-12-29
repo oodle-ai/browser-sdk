@@ -5,16 +5,24 @@
  */
 export const ORIGINAL = '__oodleOriginal';
 
-export function sdkWarn(message: string): void {
+function printUnrecorded(
+  method: 'warn' | 'debug',
+  args: unknown[],
+): void {
   try {
-    const current = console.warn as typeof console.warn & {
+    const current = console[method] as typeof console.warn & {
       [ORIGINAL]?: typeof console.warn;
     };
-    (current[ORIGINAL] ?? current).call(
-      console,
-      '[@oodle-ai/rum] ' + message,
-    );
+    (current[ORIGINAL] ?? current).apply(console, args);
   } catch {
-    // No console to warn on.
+    // No console to print to.
   }
+}
+
+export function sdkWarn(message: string): void {
+  printUnrecorded('warn', ['[@oodle-ai/rum] ' + message]);
+}
+
+export function sdkDebug(message: string, ...args: unknown[]): void {
+  printUnrecorded('debug', ['[@oodle-ai/rum] ' + message, ...args]);
 }

@@ -5,3 +5,4 @@
  */
 export declare const ORIGINAL = "__oodleOriginal";
 export declare function sdkWarn(message: string): void;
+export declare function sdkDebug(message: string, ...args: unknown[]): void;

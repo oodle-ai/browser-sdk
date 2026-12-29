@@ -1,3 +1,4 @@
+import { type ConsoleLevel } from '../core/privacy';
 /**
  * The page URL without its query string, except for the
  * parameters in `viewUrlQueryParams`. Those stay, so that a
@@ -25,6 +26,7 @@ export declare function initEvents(): void;
  * so none is recorded twice.
  */
 export declare function captureZoneRejections(): void;
+export declare function recordConsole(level: ConsoleLevel, args: unknown[]): void;
 /**
  * Records tab switches, so a replay can show that the user
  * left the tab and when (or whether) they came back.

@@ -1,32 +1,32 @@
-import { r as g, s as U, c as P, a as h } from "./index-B21Pk41O.js";
-const A = ["url.full", "http.url"], E = {
+import { r as g, s as U, c as P, a as h, b as A } from "./index-DhURKwGD.js";
+const E = ["url.full", "http.url"], C = {
   onStart() {
   },
   onEnd(e) {
     const t = e.attributes;
-    for (const r of A) {
-      const o = t[r];
-      typeof o == "string" && (t[r] = h(o));
+    for (const r of E) {
+      const n = t[r];
+      typeof n == "string" && (t[r] = A(n));
     }
   },
   forceFlush: () => Promise.resolve(),
   shutdown: () => Promise.resolve()
 };
-async function I(e) {
+async function R(e) {
   const t = e.openTelemetry;
   if (!t) return;
   const r = typeof t == "boolean" ? { enabled: t } : t;
   if (!r.enabled) return;
-  let o, s, a, i, l, c, n;
+  let n, s, a, i, l, c, o;
   try {
     [
-      o,
+      n,
       s,
       a,
       i,
       l,
       c,
-      n
+      o
     ] = await Promise.all([
       import("@opentelemetry/sdk-trace-web"),
       import("@opentelemetry/exporter-trace-otlp-http"),
@@ -61,24 +61,24 @@ async function I(e) {
       "X-OODLE-INSTANCE": e.instanceId,
       "X-API-KEY": e.apiKey
     }
-  }), u = new o.WebTracerProvider({
+  }), u = new n.WebTracerProvider({
     resource: T,
     spanProcessors: [
-      ...g() ? [E] : [],
-      new o.BatchSpanProcessor(
+      ...g() ? [C] : [],
+      new n.BatchSpanProcessor(
         w
       )
     ]
-  }), m = O(e), d = [
+  }), m = f(e), d = [
     new RegExp(
-      C(e.endpoint) + "/v1/rum/"
+      O(e.endpoint) + "/v1/rum/"
     )
   ];
   u.register({
     contextManager: new a.ZoneContextManager(),
     propagator: new c.W3CTraceContextPropagator()
-  }), U(n.trace, n.context), P();
-  const y = l.getWebAutoInstrumentations(
+  }), U(o.trace, o.context), P();
+  const b = l.getWebAutoInstrumentations(
     {
       "@opentelemetry/instrumentation-fetch": {
         propagateTraceHeaderCorsUrls: m,
@@ -91,22 +91,22 @@ async function I(e) {
       "@opentelemetry/instrumentation-user-interaction": { enabled: !1 },
       "@opentelemetry/instrumentation-document-load": { enabled: !1 }
     }
-  ), { registerInstrumentations: b } = await import("@opentelemetry/instrumentation");
-  b({
-    instrumentations: y,
+  ), { registerInstrumentations: y } = await import("@opentelemetry/instrumentation");
+  y({
+    instrumentations: b,
     tracerProvider: u
-  }), console.debug(
-    "[@oodle-ai/rum] OpenTelemetry tracing initialized, exporting to:",
+  }), h(
+    "OpenTelemetry tracing initialized, exporting to:",
     p
   );
 }
-function C(e) {
+function O(e) {
   return e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-function O(e) {
+function f(e) {
   return e.allowedTracingUrls && e.allowedTracingUrls.length > 0 ? e.allowedTracingUrls : [/.*/];
 }
 export {
-  I as initOtelTracing,
-  E as urlMaskingProcessor
+  R as initOtelTracing,
+  C as urlMaskingProcessor
 };

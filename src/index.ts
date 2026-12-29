@@ -14,6 +14,7 @@ import {
   destroySessionListeners,
   touchSession,
 } from './core/session';
+import type { ConsoleLevel } from './core/privacy';
 import {
   setUser,
   type UserInfo,
@@ -37,6 +38,7 @@ import {
   initEvents,
   initVisibilityTracking,
   trackCustomEvent,
+  recordConsole,
   destroyEvents,
 } from './events/faro';
 import {
@@ -125,6 +127,17 @@ export const OodleRum = {
     trackCustomEvent(name, properties);
   },
 
+  /**
+   * Records a console event without printing it, for lines that
+   * do not go through `console`, such as those of a logging
+   * library. The arguments are those of a console call. Levels
+   * left out of `consoleLevels` are recorded too.
+   */
+  log(level: ConsoleLevel, ...args: unknown[]) {
+    if (!initialized) return;
+    recordConsole(level, args);
+  },
+
   addFeatureFlag(name: string, value: string) {
     addFeatureFlag(name, value);
   },
@@ -159,6 +172,7 @@ export const OodleRum = {
 };
 
 export type {
+  ConsoleLevel,
   NetworkCapture,
   OodleRumConfig,
   RumEvent,

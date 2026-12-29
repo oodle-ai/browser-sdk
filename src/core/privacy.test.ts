@@ -245,8 +245,8 @@ describe('unknown option values fail closed', () => {
 
   it('keeps only known console levels', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    configurePrivacy({ consoleLevels: ['warn', 'log' as any] });
-    expect(consoleLevels()).toEqual(['warn']);
+    configurePrivacy({ consoleLevels: ['warn', 'log', 'trace' as any] });
+    expect(consoleLevels()).toEqual(['warn', 'log']);
   });
 });
 

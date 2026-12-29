@@ -136,6 +136,12 @@ export interface OodleRumConfig {
    */
   consoleLevels?: readonly ConsoleLevel[];
   /**
+   * Also store console events, and `OodleRum.log()` lines, in
+   * Oodle Logs, where they can be searched and alerted on.
+   * Default `false`.
+   */
+  consoleToLogs?: boolean;
+  /**
    * What error and console messages hold: `'full'` (default) as
    * written, `'scrub'` with quoted strings, URLs, emails, IDs and
    * long numbers replaced, `'none'` no message text. Stack

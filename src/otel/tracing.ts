@@ -1,4 +1,5 @@
 import type { OodleRumConfig } from '../core/config';
+import { sdkDebug } from '../core/log';
 import { setOtelApi } from '../core/otel-bridge';
 import { captureZoneRejections } from '../events/faro';
 import {
@@ -195,8 +196,8 @@ export async function initOtelTracing(
     tracerProvider: provider,
   });
 
-  console.debug(
-    '[@oodle-ai/rum] OpenTelemetry tracing' +
+  sdkDebug(
+    'OpenTelemetry tracing' +
       ' initialized, exporting to:',
     tracesUrl,
   );

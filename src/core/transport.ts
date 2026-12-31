@@ -28,6 +28,17 @@ const MAX_BACKOFF_MS = 60_000;
 const DEBOUNCE_EXTRA_MS = 500;
 
 /**
+ * The longest time to wait for the answer to one upload. A phone that
+ * loses its signal can stop in the middle of a body, and the browser
+ * does not report that. The upload then holds its part of
+ * MAX_ONGOING_BYTES, and the uploads behind it wait. Keep this below the
+ * read timeout of the receiver (60 s): above it, the receiver always
+ * closes the request first. Do not make it short: a slow upload that
+ * still makes progress starts again from zero.
+ */
+const UPLOAD_TIMEOUT_MS = 45_000;
+
+/**
  * Browsers reject a `keepalive` fetch whose body is
  * over 64KB, and the rejection surfaces as a thrown
  * TypeError, so setting keepalive unconditionally on
@@ -67,9 +78,24 @@ export function stampSentAt(url: string): string {
 }
 
 /**
+ * True when the same body can succeed on a later send. 408 is the
+ * receiver's answer to a body that stopped partway, so the data did not
+ * arrive.
+ */
+function isRetryable(status: number): boolean {
+  return (
+    status === 408 || status === 429 || status >= 500
+  );
+}
+
+/**
  * POSTs with keepalive when the body fits the room left
  * in the quota, so a send in progress survives a
- * navigation.
+ * navigation. Rejects when no answer comes in
+ * UPLOAD_TIMEOUT_MS. Chromium does not cancel a keepalive
+ * request on abort, so the first send can still arrive
+ * after the retry, and the receiver then stores the events
+ * twice. That is better than a lost batch.
  */
 async function post(
   url: string,
@@ -79,6 +105,11 @@ async function post(
 ): Promise<Response> {
   const keepalive = bytes < keepaliveRoom();
   if (keepalive) keepaliveBytesInFlight += bytes;
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    UPLOAD_TIMEOUT_MS,
+  );
   try {
     return await fetch(stampSentAt(url), {
       method: 'POST',
@@ -86,8 +117,10 @@ async function post(
       body,
       keepalive,
       credentials: 'omit',
+      signal: controller.signal,
     });
   } finally {
+    clearTimeout(timer);
     if (keepalive) keepaliveBytesInFlight -= bytes;
   }
 }
@@ -411,10 +444,7 @@ async function send(
       bodyBytes(body, raw),
     );
     parseRateLimitHeaders(resp);
-    if (
-      resp.status === 429 ||
-      resp.status >= 500
-    ) {
+    if (isRetryable(resp.status)) {
       enqueueRetry(url, headers, raw, batchKey);
     }
   } catch {
@@ -680,10 +710,7 @@ async function drainRetryQueue() {
         bodyBytes(body, item.body),
       );
       parseRateLimitHeaders(resp);
-      if (
-        resp.status === 429 ||
-        resp.status >= 500
-      ) {
+      if (isRetryable(resp.status)) {
         // Front of the queue: replay segments must
         // reach the server in the order they were
         // recorded.
@@ -991,10 +1018,7 @@ async function sendRaw(
       bodyBytes(body, raw),
     );
     parseRateLimitHeaders(resp);
-    if (
-      resp.status === 429 ||
-      resp.status >= 500
-    ) {
+    if (isRetryable(resp.status)) {
       enqueueRetry(url, headers, raw, batchKey);
     }
   } catch {
